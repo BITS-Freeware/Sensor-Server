@@ -1,0 +1,926 @@
+{
+  "about": "Each conversation starts a server from state.json, with no apps paired. `secret` in a step makes the server show a new pairing code with that secret just before the request. `token` names a token that an earlier step saved with `saves_token`; `bearer` sends a text as it stands. In an answer, a token is compared by its form only.",
+  "conversations": [
+    {
+      "name": "Pair, read, and leave",
+      "steps": [
+        {
+          "name": "anyone may ask what this is",
+          "method": "GET",
+          "path": "/about",
+          "now": "2027-04-11T12:00:00.000Z",
+          "status": 200,
+          "answer": {
+            "format": "about",
+            "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+            "paths": [
+              "v1"
+            ]
+          }
+        },
+        {
+          "name": "nothing else without a token",
+          "method": "GET",
+          "path": "/v1/sensors",
+          "now": "2027-04-11T12:00:00.000Z",
+          "status": 401,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_paired"
+          }
+        },
+        {
+          "name": "a made-up token",
+          "method": "GET",
+          "path": "/v1/sensors",
+          "now": "2027-04-11T12:00:00.000Z",
+          "bearer": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": 401,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_paired"
+          }
+        },
+        {
+          "name": "an unknown address says nothing to a stranger",
+          "method": "GET",
+          "path": "/v1/nothing",
+          "now": "2027-04-11T12:00:00.000Z",
+          "status": 401,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_paired"
+          }
+        },
+        {
+          "name": "the right secret",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "secret": "7KQ2M9XA",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "7KQ2M9XA",
+            "client": "Kitchen tablet"
+          },
+          "saves_token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "paired",
+            "version": "0.1",
+            "token": "*",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            }
+          }
+        },
+        {
+          "name": "a secret works once",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "7KQ2M9XA",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "the shared sensors only",
+          "method": "GET",
+          "path": "/v1/sensors",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "sensors",
+            "version": "0.1",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            },
+            "now": "2027-04-11T12:00:00.000Z",
+            "sensors": {
+              "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+                "name": "Greenhouse",
+                "measures": [
+                  "air_temperature",
+                  "humidity"
+                ],
+                "battery": "low",
+                "latest": {
+                  "at": "2027-04-11T09:00:00.000Z",
+                  "air_temperature_mdegc": -600,
+                  "humidity_ppm": 1000000
+                }
+              },
+              "8a1d4e6f-2b3c-4d5e-8f90-a1b2c3d4e5f6": {
+                "name": "North bed",
+                "measures": [
+                  "soil_temperature",
+                  "soil_moisture",
+                  "rain"
+                ],
+                "latest": {
+                  "at": "2027-04-10T12:00:00.000Z",
+                  "soil_temperature_mdegc": 9800,
+                  "soil_moisture_ppm": 310000,
+                  "rain_um": 2540
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "days in New York",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10&end=2027-04-11&zone=America/New_York",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "days",
+            "version": "0.1",
+            "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+            "zone": "America/New_York",
+            "days": [
+              {
+                "on": "2027-04-10",
+                "over": true,
+                "air_temperature": {
+                  "low_mdegc": 4200,
+                  "mean_mdegc": 16037,
+                  "high_mdegc": 21500,
+                  "readings_count": 2,
+                  "longest_gap_s": 46800
+                },
+                "humidity": {
+                  "low_ppm": 480000,
+                  "mean_ppm": 615789,
+                  "high_ppm": 910000,
+                  "readings_count": 2,
+                  "longest_gap_s": 46800
+                }
+              },
+              {
+                "on": "2027-04-11",
+                "over": false,
+                "air_temperature": {
+                  "low_mdegc": -600,
+                  "mean_mdegc": -600,
+                  "high_mdegc": -600,
+                  "readings_count": 1,
+                  "longest_gap_s": 18000
+                },
+                "humidity": {
+                  "low_ppm": 1000000,
+                  "mean_ppm": 1000000,
+                  "high_ppm": 1000000,
+                  "readings_count": 1,
+                  "longest_gap_s": 18000
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "the same readings on Tokyo's days, with the zone escaped",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10&end=2027-04-11&zone=Asia%2FTokyo",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "days",
+            "version": "0.1",
+            "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+            "zone": "Asia/Tokyo",
+            "days": [
+              {
+                "on": "2027-04-10",
+                "over": true,
+                "air_temperature": {
+                  "low_mdegc": 4200,
+                  "mean_mdegc": 4200,
+                  "high_mdegc": 4200,
+                  "readings_count": 1,
+                  "longest_gap_s": 64800
+                },
+                "humidity": {
+                  "low_ppm": 910000,
+                  "mean_ppm": 910000,
+                  "high_ppm": 910000,
+                  "readings_count": 1,
+                  "longest_gap_s": 64800
+                }
+              },
+              {
+                "on": "2027-04-11",
+                "over": false,
+                "air_temperature": {
+                  "low_mdegc": -600,
+                  "mean_mdegc": 18343,
+                  "high_mdegc": 21500,
+                  "readings_count": 2,
+                  "longest_gap_s": 64800
+                },
+                "humidity": {
+                  "low_ppm": 480000,
+                  "mean_ppm": 554286,
+                  "high_ppm": 1000000,
+                  "readings_count": 2,
+                  "longest_gap_s": 64800
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "rain and soil",
+          "method": "GET",
+          "path": "/v1/days?sensor=8a1d4e6f-2b3c-4d5e-8f90-a1b2c3d4e5f6&start=2027-04-10&end=2027-04-10&zone=Europe/London",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "days",
+            "version": "0.1",
+            "sensor": "8a1d4e6f-2b3c-4d5e-8f90-a1b2c3d4e5f6",
+            "zone": "Europe/London",
+            "days": [
+              {
+                "on": "2027-04-10",
+                "over": true,
+                "soil_temperature": {
+                  "low_mdegc": 9800,
+                  "mean_mdegc": 9800,
+                  "high_mdegc": 9800,
+                  "readings_count": 1,
+                  "longest_gap_s": 46800
+                },
+                "soil_moisture": {
+                  "low_ppm": 310000,
+                  "mean_ppm": 310000,
+                  "high_ppm": 310000,
+                  "readings_count": 1,
+                  "longest_gap_s": 46800
+                },
+                "rain": {
+                  "total_um": 2540,
+                  "readings_count": 1,
+                  "longest_gap_s": 46800
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "days with no reading",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2026-01-01&end=2026-01-31&zone=UTC",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "days",
+            "version": "0.1",
+            "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+            "zone": "UTC",
+            "days": []
+          }
+        },
+        {
+          "name": "readings from start up to before",
+          "method": "GET",
+          "path": "/v1/readings?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10T09:00:00.000Z&before=2027-04-11T09:00:00.000Z",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "readings",
+            "version": "0.1",
+            "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+            "readings": [
+              {
+                "at": "2027-04-10T09:00:00.000Z",
+                "air_temperature_mdegc": 4200,
+                "humidity_ppm": 910000
+              },
+              {
+                "at": "2027-04-10T15:00:00.000Z",
+                "air_temperature_mdegc": 21500,
+                "humidity_ppm": 480000
+              }
+            ]
+          }
+        },
+        {
+          "name": "a parameter it doesn't know is ignored",
+          "method": "GET",
+          "path": "/v1/readings?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10T09:00:00.000Z&before=2027-04-11T09:00:00.000Z&color=green",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "readings",
+            "version": "0.1",
+            "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+            "readings": [
+              {
+                "at": "2027-04-10T09:00:00.000Z",
+                "air_temperature_mdegc": 4200,
+                "humidity_ppm": 910000
+              },
+              {
+                "at": "2027-04-10T15:00:00.000Z",
+                "air_temperature_mdegc": 21500,
+                "humidity_ppm": 480000
+              }
+            ]
+          }
+        },
+        {
+          "name": "a sensor that isn't shared looks like one that doesn't exist",
+          "method": "GET",
+          "path": "/v1/readings?sensor=c0ffee00-1234-4abc-9def-001122334455&start=2027-04-10T09:00:00.000Z&before=2027-04-11T09:00:00.000Z",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 404,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_found"
+          }
+        },
+        {
+          "name": "a sensor that doesn't exist",
+          "method": "GET",
+          "path": "/v1/readings?sensor=00000000-0000-4000-8000-000000000000&start=2027-04-10T09:00:00.000Z&before=2027-04-11T09:00:00.000Z",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 404,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_found"
+          }
+        },
+        {
+          "name": "an unknown address",
+          "method": "GET",
+          "path": "/v1/nothing",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 404,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_found"
+          }
+        },
+        {
+          "name": "a method it doesn't have",
+          "method": "PUT",
+          "path": "/v1/sensors",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 404,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_found"
+          }
+        },
+        {
+          "name": "the app leaves",
+          "method": "DELETE",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 204
+        },
+        {
+          "name": "and its token is dead",
+          "method": "GET",
+          "path": "/v1/sensors",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 401,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "not_paired"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Requests that make no sense",
+      "steps": [
+        {
+          "name": "pair",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "secret": "7KQ2M9XA",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "7KQ2M9XA",
+            "client": "Kitchen tablet"
+          },
+          "saves_token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "paired",
+            "version": "0.1",
+            "token": "*",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            }
+          }
+        },
+        {
+          "name": "no zone",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10&end=2027-04-11",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
+          "name": "a zone that doesn't exist",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10&end=2027-04-11&zone=Mars/Olympus",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
+          "name": "a date that doesn't exist",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-02-29&end=2027-03-01&zone=UTC",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
+          "name": "a range that runs backward",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-11&end=2027-04-10&zone=UTC",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
+          "name": "400 days",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2025-01-01&end=2026-02-04&zone=UTC",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "days",
+            "version": "0.1",
+            "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+            "zone": "UTC",
+            "days": []
+          }
+        },
+        {
+          "name": "401 days",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2025-01-01&end=2026-02-05&zone=UTC",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
+          "name": "a parameter given twice",
+          "method": "GET",
+          "path": "/v1/days?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10&end=2027-04-11&zone=UTC&zone=UTC",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
+          "name": "an instant without milliseconds",
+          "method": "GET",
+          "path": "/v1/readings?sensor=3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01&start=2027-04-10T09:00:00Z&before=2027-04-11T09:00:00.000Z",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pairing codes that fail",
+      "steps": [
+        {
+          "name": "no code is showing",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "7KQ2M9XA",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "not a pairing request",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "secret": "7KQ2M9XA",
+          "body": {
+            "secret": "7KQ2M9XA"
+          },
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
+          "name": "a bad request costs no guess, and one second before five minutes the code works",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:04:59.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "7KQ2M9XA",
+            "client": "Kitchen tablet"
+          },
+          "saves_token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "paired",
+            "version": "0.1",
+            "token": "*",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            }
+          }
+        },
+        {
+          "name": "a new code",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T13:05:00.000Z",
+          "secret": "ABCDEFGH",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "ABCDEFG0",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "after five minutes",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T13:10:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "ABCDEFGH",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "a newer code ends the older one",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "secret": "ZZZZZZZZ",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "ABCDEFGH",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "wrong guess 2 of 5",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "00000002",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "wrong guess 3 of 5",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "00000003",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "wrong guess 4 of 5",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "00000004",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "wrong guess 5 of 5",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "00000005",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "the right one is too late",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "ZZZZZZZZ",
+            "client": "Kitchen tablet"
+          },
+          "status": 403,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "code_refused"
+          }
+        },
+        {
+          "name": "an app paired earlier is untouched",
+          "method": "GET",
+          "path": "/v1/sensors",
+          "now": "2027-04-11T12:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "sensors",
+            "version": "0.1",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            },
+            "now": "2027-04-11T12:00:00.000Z",
+            "sensors": {
+              "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+                "name": "Greenhouse",
+                "measures": [
+                  "air_temperature",
+                  "humidity"
+                ],
+                "battery": "low",
+                "latest": {
+                  "at": "2027-04-11T09:00:00.000Z",
+                  "air_temperature_mdegc": -600,
+                  "humidity_ppm": 1000000
+                }
+              },
+              "8a1d4e6f-2b3c-4d5e-8f90-a1b2c3d4e5f6": {
+                "name": "North bed",
+                "measures": [
+                  "soil_temperature",
+                  "soil_moisture",
+                  "rain"
+                ],
+                "latest": {
+                  "at": "2027-04-10T12:00:00.000Z",
+                  "soil_temperature_mdegc": 9800,
+                  "soil_moisture_ppm": 310000,
+                  "rain_um": 2540
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "A newer app",
+      "steps": [
+        {
+          "name": "fields it doesn't know are ignored",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "secret": "7KQ2M9XA",
+          "body": {
+            "format": "pair",
+            "version": "1.4",
+            "secret": "7KQ2M9XA",
+            "client": "Kitchen tablet",
+            "color": "green"
+          },
+          "saves_token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "paired",
+            "version": "0.1",
+            "token": "*",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "The clock was set back",
+      "steps": [
+        {
+          "name": "pair",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "secret": "7KQ2M9XA",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "7KQ2M9XA",
+            "client": "Kitchen tablet"
+          },
+          "saves_token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "paired",
+            "version": "0.1",
+            "token": "*",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            }
+          }
+        },
+        {
+          "name": "a reading from the future isn't sent",
+          "method": "GET",
+          "path": "/v1/sensors",
+          "now": "2027-04-10T10:00:00.000Z",
+          "token": "phone",
+          "status": 200,
+          "answer": {
+            "format": "sensors",
+            "version": "0.1",
+            "server": {
+              "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+              "name": "Home sensors",
+              "software": "reference 0.1"
+            },
+            "now": "2027-04-10T10:00:00.000Z",
+            "sensors": {
+              "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+                "name": "Greenhouse",
+                "measures": [
+                  "air_temperature",
+                  "humidity"
+                ],
+                "battery": "low",
+                "latest": {
+                  "at": "2027-04-10T09:00:00.000Z",
+                  "air_temperature_mdegc": 4200,
+                  "humidity_ppm": 910000
+                }
+              },
+              "8a1d4e6f-2b3c-4d5e-8f90-a1b2c3d4e5f6": {
+                "name": "North bed",
+                "measures": [
+                  "soil_temperature",
+                  "soil_moisture",
+                  "rain"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

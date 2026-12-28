@@ -1,0 +1,599 @@
+{
+  "about": "Messages that a server or an app of this version may send, ones that it may not, and what an app keeps of a newer server's.",
+  "valid": [
+    {
+      "name": "a sensor that hasn't reported",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Köln, Beet 1",
+            "measures": [
+              "rain"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no sensors",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {}
+      }
+    },
+    {
+      "name": "more readings to come",
+      "message": {
+        "format": "readings",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "readings": [
+          {
+            "at": "2027-04-10T09:00:00.000Z",
+            "air_temperature_mdegc": 4200
+          }
+        ],
+        "next": "2027-04-10T09:00:00.000Z"
+      }
+    },
+    {
+      "name": "a day",
+      "message": {
+        "format": "days",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "zone": "UTC",
+        "days": [
+          {
+            "on": "2027-04-10",
+            "over": true,
+            "air_temperature": {
+              "low_mdegc": 1,
+              "mean_mdegc": 2,
+              "high_mdegc": 3,
+              "readings_count": 3,
+              "longest_gap_s": 600
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "busy",
+      "message": {
+        "format": "error",
+        "version": "0.1",
+        "code": "busy"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no format",
+      "message": {
+        "version": "0.1",
+        "code": "busy"
+      }
+    },
+    {
+      "name": "an unknown format",
+      "message": {
+        "format": "house",
+        "version": "0.1",
+        "code": "busy"
+      }
+    },
+    {
+      "name": "not an object",
+      "message": [
+        {
+          "format": "error",
+          "version": "0.1",
+          "code": "busy"
+        }
+      ]
+    },
+    {
+      "name": "a field of its own",
+      "message": {
+        "format": "error",
+        "version": "0.1",
+        "code": "busy",
+        "color": "green"
+      }
+    },
+    {
+      "name": "an unknown code",
+      "message": {
+        "format": "error",
+        "version": "0.1",
+        "code": "teapot"
+      }
+    },
+    {
+      "name": "the code that a broken probe sends, -127 degrees",
+      "message": {
+        "format": "readings",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "readings": [
+          {
+            "at": "2027-04-10T09:00:00.000Z",
+            "soil_temperature_mdegc": -127000
+          }
+        ]
+      }
+    },
+    {
+      "name": "humidity above 100 percent",
+      "message": {
+        "format": "readings",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "readings": [
+          {
+            "at": "2027-04-10T09:00:00.000Z",
+            "humidity_ppm": 1000001
+          }
+        ]
+      }
+    },
+    {
+      "name": "negative rain",
+      "message": {
+        "format": "readings",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "readings": [
+          {
+            "at": "2027-04-10T09:00:00.000Z",
+            "rain_um": -1
+          }
+        ]
+      }
+    },
+    {
+      "name": "a fraction",
+      "text": "{\"format\": \"readings\", \"version\": \"0.1\", \"sensor\": \"3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01\", \"readings\": [{\"at\": \"2027-04-10T09:00:00.000Z\", \"air_temperature_mdegc\": 4200.5}]}"
+    },
+    {
+      "name": "a whole number written as a fraction",
+      "text": "{\"format\": \"readings\", \"version\": \"0.1\", \"sensor\": \"3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01\", \"readings\": [{\"at\": \"2027-04-10T09:00:00.000Z\", \"air_temperature_mdegc\": 4200.0}]}"
+    },
+    {
+      "name": "a key twice",
+      "text": "{\"format\": \"error\", \"version\": \"0.1\", \"code\": \"busy\", \"code\": \"busy\"}"
+    },
+    {
+      "name": "null",
+      "message": {
+        "format": "readings",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "readings": [
+          {
+            "at": "2027-04-10T09:00:00.000Z",
+            "air_temperature_mdegc": 4200,
+            "humidity_ppm": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "a reading of nothing",
+      "message": {
+        "format": "readings",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "readings": [
+          {
+            "at": "2027-04-10T09:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a reading in local time",
+      "message": {
+        "format": "readings",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "readings": [
+          {
+            "at": "2027-04-10T09:00:00.000-04:00",
+            "air_temperature_mdegc": 4200
+          }
+        ]
+      }
+    },
+    {
+      "name": "a day of nothing",
+      "message": {
+        "format": "days",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "zone": "UTC",
+        "days": [
+          {
+            "on": "2027-04-10",
+            "over": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "a low above the high",
+      "message": {
+        "format": "days",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "zone": "UTC",
+        "days": [
+          {
+            "on": "2027-04-10",
+            "over": true,
+            "air_temperature": {
+              "low_mdegc": 9,
+              "mean_mdegc": 2,
+              "high_mdegc": 3,
+              "readings_count": 3,
+              "longest_gap_s": 600
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a day without its gap",
+      "message": {
+        "format": "days",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "zone": "UTC",
+        "days": [
+          {
+            "on": "2027-04-10",
+            "over": true,
+            "air_temperature": {
+              "low_mdegc": 1,
+              "mean_mdegc": 2,
+              "high_mdegc": 3,
+              "readings_count": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a sensor's name in the place of its identifier",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "greenhouse": {
+            "name": "Greenhouse",
+            "measures": [
+              "air_temperature",
+              "humidity"
+            ],
+            "battery": "ok",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a name of two lines",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Green\nhouse",
+            "measures": [
+              "air_temperature",
+              "humidity"
+            ],
+            "battery": "ok",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a short secret",
+      "message": {
+        "format": "pair",
+        "version": "0.1",
+        "secret": "7KQ2M9X",
+        "client": "x"
+      }
+    },
+    {
+      "name": "a secret with a letter that codes don't use",
+      "message": {
+        "format": "pair",
+        "version": "0.1",
+        "secret": "7KQ2M9XU",
+        "client": "x"
+      }
+    }
+  ],
+  "newer": [
+    {
+      "name": "new fields",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Greenhouse",
+            "measures": [
+              "air_temperature",
+              "humidity"
+            ],
+            "battery": "ok",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            },
+            "icon": "leaf"
+          }
+        },
+        "mood": {
+          "a": [
+            1
+          ]
+        }
+      },
+      "read": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Greenhouse",
+            "measures": [
+              "air_temperature",
+              "humidity"
+            ],
+            "battery": "ok",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a new measure beside known ones",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Greenhouse",
+            "measures": [
+              "air_temperature",
+              "air_pressure"
+            ],
+            "battery": "ok",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200,
+              "air_pressure_pa": 1
+            }
+          }
+        }
+      },
+      "read": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Greenhouse",
+            "measures": [
+              "air_temperature"
+            ],
+            "battery": "ok",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a sensor with nothing but new measures",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Lamp",
+            "measures": [
+              "air_pressure"
+            ],
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_pressure_pa": 1
+            }
+          }
+        }
+      },
+      "read": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {}
+      }
+    },
+    {
+      "name": "a new battery state",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Greenhouse",
+            "measures": [
+              "air_temperature",
+              "humidity"
+            ],
+            "battery": "charging",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            }
+          }
+        }
+      },
+      "read": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Greenhouse",
+            "measures": [
+              "air_temperature",
+              "humidity"
+            ],
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a day with nothing but a new measure",
+      "message": {
+        "format": "days",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "zone": "UTC",
+        "days": [
+          {
+            "on": "2027-04-09",
+            "over": true,
+            "air_pressure": {
+              "total": 1
+            }
+          },
+          {
+            "on": "2027-04-10",
+            "over": true,
+            "air_temperature": {
+              "low_mdegc": 1,
+              "mean_mdegc": 2,
+              "high_mdegc": 3,
+              "readings_count": 3,
+              "longest_gap_s": 600
+            }
+          }
+        ]
+      },
+      "read": {
+        "format": "days",
+        "version": "0.1",
+        "sensor": "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01",
+        "zone": "UTC",
+        "days": [
+          {
+            "on": "2027-04-10",
+            "over": true,
+            "air_temperature": {
+              "low_mdegc": 1,
+              "mean_mdegc": 2,
+              "high_mdegc": 3,
+              "readings_count": 3,
+              "longest_gap_s": 600
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
