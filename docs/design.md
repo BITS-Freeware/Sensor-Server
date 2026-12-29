@@ -40,6 +40,8 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 
 **One lock guards the database**, because SQLite writes one at a time and a home has few apps. A long answer delays the next one by a fraction of a second.
 
+**On Linux, the service has a user of its own**, and systemd keeps it from everything but its folder and the network. The owner's commands find that folder by themselves and need `sudo`.
+
 **TLS uses AWS's cryptography library through rustls**, because it has the hybrid key exchange that the protocol asks for.
 
 ## What Protects It
@@ -53,5 +55,5 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 ## Not Done Yet
 
 - No real gateway has sent to it yet. MQTT was tried with a real broker, Mosquitto, and with messages written from the documentation of Zigbee2MQTT, rtl_433, and Home Assistant.
-- There is no package, and no service for systemd or launchd.
+- There is a package for Debian and Ubuntu, and none for a Mac or another Linux. launchd has no service yet.
 - It has run on Linux only.

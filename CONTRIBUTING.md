@@ -11,6 +11,8 @@ cargo test --locked
 python3 tools/licenses.py
 ```
 
+The package is tried with `packaging/debian/build.sh` and then `packaging/debian/try.sh`, on a machine that can be thrown away.
+
 For the protocol and its reference:
 
 ```sh

@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, fchown};
 use std::path::Path;
 use std::time::Duration;
 
@@ -260,8 +260,13 @@ impl Store {
         if let Some(folder) = path.parent().filter(|folder| !folder.as_os_str().is_empty()) {
             fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
         }
-        // SQLite gives the files beside it the same permissions.
-        fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
+        // SQLite gives the files beside it the same permissions, and the same owner.
+        let file = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
+        let (made, folder) = (file.metadata()?, path.parent().and_then(|folder| fs::metadata(folder).ok()));
+        if let Some(folder) = folder.filter(|folder| made.len() == 0 && folder.uid() != made.uid()) {
+            // An administrator who types the first command must not lock out the user who runs the server.
+            let _ = fchown(&file, Some(folder.uid()), Some(folder.gid()));
+        }
         let db = Connection::open(path)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         Store::prepare(db)

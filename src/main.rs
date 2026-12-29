@@ -3,9 +3,9 @@
 //! once, and nobody can reach them over the network.
 
 use std::error::Error;
-use std::io::IsTerminal;
+use std::io::{ErrorKind, IsTerminal};
 use std::net::{Ipv4Addr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,7 +20,7 @@ use sensor_server::messages::{self, Read, Topic};
 use sensor_server::network::Identity;
 use sensor_server::store::{BROKER, Broker, MOST_SHARED, Sensor, Store};
 use sensor_server::units::Unit;
-use sensor_server::{announce, api, code, devices, home, mqtt, network, when};
+use sensor_server::{announce, api, code, devices, home, mqtt, network, store, when};
 
 type Done = Result<(), Box<dyn Error>>;
 
@@ -189,7 +189,12 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Done {
     let folder = cli.data.or_else(default_folder).ok_or("say where to keep the database, with --data")?;
-    let mut store = Store::open(&folder.join("sensors.db"))?;
+    let mut store = Store::open(&folder.join("sensors.db")).map_err(|error| match error {
+        store::Error::File(why) if why.kind() == ErrorKind::PermissionDenied && folder == Path::new(SERVICE_FOLDER) => {
+            "the server is a service on this machine, so begin the command with sudo. For a server of your own, add --data".into()
+        }
+        error => Box::<dyn Error>::from(error),
+    })?;
     match cli.command {
         Command::Run => serve(store),
         Command::Pair => pair(&mut store),
@@ -211,10 +216,14 @@ fn run(cli: Cli) -> Done {
     }
 }
 
-/// Where systemd says, and otherwise where this system keeps a program's data.
+/// Where the service of the Linux package keeps its data. Only its own user can look inside.
+const SERVICE_FOLDER: &str = "/var/lib/sensor-server";
+
+/// Where systemd says, then where the service is if there is one, and otherwise where this system keeps a program's data.
 fn default_folder() -> Option<PathBuf> {
     let folder = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    folder("STATE_DIRECTORY").or_else(|| {
+    let service = || Some(PathBuf::from(SERVICE_FOLDER)).filter(|path| cfg!(target_os = "linux") && path.is_dir());
+    folder("STATE_DIRECTORY").or_else(service).or_else(|| {
         if cfg!(target_os = "macos") {
             Some(folder("HOME")?.join("Library/Application Support/Sensor-Server"))
         } else {

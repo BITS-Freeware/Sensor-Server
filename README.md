@@ -37,6 +37,13 @@ In another terminal:
 
 `sensor-server help` lists the rest. Everything is kept in one folder, which `--data` can change: `~/Library/Application Support/Sensor-Server` on a Mac, and `~/.local/share/sensor-server` on Linux.
 
+### As a Service on Debian and Ubuntu
+
+`packaging/debian/build.sh` makes a package, for which it needs [cargo-deb](https://github.com/kornelski/cargo-deb). Once installed, the server starts with the machine, under a user of its own.
+
+- **Begin each command with `sudo`**, as in `sudo sensor-server pair`, because only the server's own user can look into its folder, `/var/lib/sensor-server`.
+- **Removing the package keeps the readings.** Purging it deletes them.
+
 ## Layout
 
 | Folder | Holds |
@@ -44,6 +51,7 @@ In another terminal:
 | [protocol/](protocol/) | The protocol between the server and an app: the page, the schema, a reference in Python, and test cases for any language |
 | [src/](src/), [tests/](tests/) | The server, in Rust |
 | [docs/](docs/) | [How the server is put together](docs/design.md) |
+| [packaging/](packaging/) | The service for systemd, and the package for Debian and Ubuntu |
 | [tools/](tools/) | A check of the libraries' licenses |
 
 ## Taking Part
