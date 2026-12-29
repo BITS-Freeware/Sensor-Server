@@ -3,7 +3,7 @@
 //! once, and nobody can reach them over the network.
 
 use std::error::Error;
-use std::io::{ErrorKind, IsTerminal};
+use std::io::{ErrorKind, IsTerminal, Write};
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -21,6 +21,15 @@ use sensor_server::network::Identity;
 use sensor_server::store::{BROKER, Broker, MOST_SHARED, Sensor, Store};
 use sensor_server::units::Unit;
 use sensor_server::{announce, api, code, devices, home, mqtt, network, store, when};
+
+/// Like `println!`, for a reader that may stop early, as `head` does. Then there is nobody left to tell.
+macro_rules! say {
+    ($($text:tt)*) => {
+        if let Err(error) = writeln!(std::io::stdout(), $($text)*) {
+            std::process::exit(if error.kind() == ErrorKind::BrokenPipe { 0 } else { 1 });
+        }
+    };
+}
 
 type Done = Result<(), Box<dyn Error>>;
 
@@ -238,7 +247,7 @@ async fn serve(store: Store) -> Done {
     let listener = network::listen(port).map_err(|error| format!("can't listen on port {port}: {error}"))?;
     let store = Arc::new(Mutex::new(store));
     let mut stop = signal(SignalKind::terminate())?;
-    println!("Sensor-Server is running on port {port}.");
+    say!("Sensor-Server is running on port {port}.");
     tokio::select! {
         ended = network::serve(listener, store.clone()) => match ended? {},
         () = announce::announce(store.clone(), port) => Ok(()),
@@ -276,11 +285,11 @@ async fn hear_devices(store: Arc<Mutex<Store>>) {
 fn list_devices(store: &Store) -> Done {
     let devices = store.devices()?;
     if devices.is_empty() {
-        println!("No device sends readings in. `sensor-server devices add` makes an address for one.");
+        say!("No device sends readings in. `sensor-server devices add` makes an address for one.");
     }
     for device in devices {
         let heard = device.heard_at.map_or("not heard from yet".into(), |at| format!("last heard from at {}", when::instant(at)));
-        println!("{:>4}  {}, {heard}\n      {}", device.number, device.name, device_address(store, &device.key)?);
+        say!("{:>4}  {}, {heard}\n      {}", device.number, device.name, device_address(store, &device.key)?);
     }
     Ok(())
 }
@@ -288,16 +297,16 @@ fn list_devices(store: &Store) -> Done {
 fn add_device(store: &mut Store, name: &str) -> Done {
     let key = store.add_device(name)?;
     let port = store.device_port()?;
-    println!("{name} can send its readings to:\n\n    {}\n", device_address(store, &key)?);
-    println!("For an Ecowitt gateway or weather station, open its app or its web page, and turn on the customized upload:");
-    println!(
+    say!("{name} can send its readings to:\n\n    {}\n", device_address(store, &key)?);
+    say!("For an Ecowitt gateway or weather station, open its app or its web page, and turn on the customized upload:");
+    say!(
         "    Protocol  Ecowitt\n    Server    {}",
         home::reachable_addresses(port)
             .first()
             .map_or("this machine's address", |a| { a.rsplit_once(':').map_or(a.as_str(), |(host, _)| host) })
     );
-    println!("    Path      {}\n    Port      {port}\n    Interval  60 seconds\n", devices::path(&key));
-    println!("Its sensors appear in `sensor-server sensors`, and `sensor-server sensors share` lets apps read them.");
+    say!("    Path      {}\n    Port      {port}\n    Interval  60 seconds\n", devices::path(&key));
+    say!("Its sensors appear in `sensor-server sensors`, and `sensor-server sensors share` lets apps read them.");
     Ok(())
 }
 
@@ -316,20 +325,20 @@ fn pair(store: &mut Store) -> Done {
     let before = store.apps()?.last().map_or(0, |app| app.number);
     store.show_secret(&secret, when::now())?;
     let picture = QrCode::new(&link)?.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).build();
-    println!("{picture}\n\nScan this with the app, or type the code:\n\n    {code}\n\n{link}\n");
+    say!("{picture}\n\nScan this with the app, or type the code:\n\n    {code}\n\n{link}\n");
     if !addresses.is_empty() {
-        println!("This server's addresses: {}", addresses.join(", "));
+        say!("This server's addresses: {}", addresses.join(", "));
     }
     if !is_running(port) {
-        println!("The server isn't running yet. Start it with `sensor-server run`.");
+        say!("The server isn't running yet. Start it with `sensor-server run`.");
     }
-    println!("The code works once, for five minutes. Waiting for the app.");
+    say!("The code works once, for five minutes. Waiting for the app.");
     while store.is_showing(&secret, when::now())? {
         std::thread::sleep(Duration::from_millis(500));
     }
     match store.apps()?.into_iter().find(|app| app.number > before) {
         Some(app) => {
-            println!("Paired with {}.", app.name);
+            say!("Paired with {}.", app.name);
             Ok(())
         }
         None => Err("no app paired. Run `sensor-server pair` for a new code".into()),
@@ -342,23 +351,23 @@ fn is_running(port: u16) -> bool {
 
 fn show_mqtt(store: &Store) -> Done {
     let Some(broker) = store.broker()? else {
-        println!("No MQTT broker. `sensor-server mqtt broker` says where one is.");
+        say!("No MQTT broker. `sensor-server mqtt broker` says where one is.");
         return Ok(());
     };
     let user = broker.login.map_or(String::new(), |(user, _)| format!(", as {user}"));
-    println!("Broker  {}, port {}{user}", broker.host, broker.port);
+    say!("Broker  {}, port {}{user}", broker.host, broker.port);
     let topics = store.topics()?;
     let state = match store.broker_state()? {
         _ if topics.is_empty() => "waits for a topic. `sensor-server mqtt add` names one".into(),
         _ if !is_running(store.port()?) => "the server isn't running".into(),
         state => state.unwrap_or_else(|| "not connected yet".into()),
     };
-    println!("State   {state}");
+    say!("State   {state}");
     if let Some(at) = store.broker_heard_at()? {
-        println!("Heard   a reading at {}", when::instant(at));
+        say!("Heard   a reading at {}", when::instant(at));
     }
     for topic in topics {
-        println!("{:>4}  {}", topic.number, describe(&topic));
+        say!("{:>4}  {}", topic.number, describe(&topic));
     }
     Ok(())
 }
@@ -432,10 +441,10 @@ fn to_read(text: &str) -> Result<Read, String> {
 fn list_apps(store: &Store) -> Done {
     let apps = store.apps()?;
     if apps.is_empty() {
-        println!("No app is paired. `sensor-server pair` lets one in.");
+        say!("No app is paired. `sensor-server pair` lets one in.");
     }
     for app in apps {
-        println!("{:>4}  {}, since {}", app.number, app.name, when::instant(app.paired_at));
+        say!("{:>4}  {}, since {}", app.number, app.name, when::instant(app.paired_at));
     }
     Ok(())
 }
@@ -443,7 +452,7 @@ fn list_apps(store: &Store) -> Done {
 fn list_sensors(store: &Store) -> Done {
     let sensors = store.sensors()?;
     if sensors.is_empty() {
-        println!("No sensor has reported yet.");
+        say!("No sensor has reported yet.");
     }
     for sensor in sensors {
         let from = match sensor.source.strip_prefix(BROKER).and_then(|part| part.split_once('/')) {
@@ -451,9 +460,9 @@ fn list_sensors(store: &Store) -> Done {
             None => format!("device {}", sensor.source.replacen('/', " ", 1).trim()),
         };
         let shared = if sensor.shared { "shared" } else { "not shared" };
-        println!("{:>4}  {}, {shared}, from {from}", sensor.number, sensor.name);
+        say!("{:>4}  {}, {shared}, from {from}", sensor.number, sensor.name);
         if sensor.battery.as_deref() == Some("low") {
-            println!("      The battery is low.");
+            say!("      The battery is low.");
         }
         show_measures(store, &sensor)?;
     }
@@ -474,7 +483,7 @@ fn show_measures(store: &Store, sensor: &Sensor) -> Done {
         } else {
             format!(", corrected: times {}, plus {} {unit}", decimal(correction.scale_ppm, 6), decimal(correction.offset, digits))
         };
-        println!("      {}: {value}{corrected}", measure.name());
+        say!("      {}: {value}{corrected}", measure.name());
     }
     Ok(())
 }
@@ -492,7 +501,7 @@ fn change_sensor(store: &mut Store, change: Sensors) -> Done {
         }
         Sensors::Replace { old, new } => {
             if store.replace_sensor(old, new)? {
-                println!("Sensor {old} carries on with the device of sensor {new}, which is gone from the list.");
+                say!("Sensor {old} carries on with the device of sensor {new}, which is gone from the list.");
                 return Ok(());
             }
             Err("both numbers must be in the list of sensors, and differ".into())
@@ -534,11 +543,11 @@ fn change_setting(store: &mut Store, change: Settings) -> Done {
 
 fn show_settings(store: &Store) -> Done {
     let switch = |on| if on { "on" } else { "off" };
-    println!("name         {}", store.name()?);
-    println!("port         {}", store.port()?);
-    println!("device-port  {}", store.device_port()?);
-    println!("announce     {}", switch(store.announce()?));
-    println!("outside      {}", switch(store.outside()?));
+    say!("name         {}", store.name()?);
+    say!("port         {}", store.port()?);
+    say!("device-port  {}", store.device_port()?);
+    say!("announce     {}", switch(store.announce()?));
+    say!("outside      {}", switch(store.outside()?));
     Ok(())
 }
 
