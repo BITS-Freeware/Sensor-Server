@@ -225,13 +225,14 @@ fn run(cli: Cli) -> Done {
     }
 }
 
-/// Where the service of the Linux package keeps its data. Only its own user can look inside.
-const SERVICE_FOLDER: &str = "/var/lib/sensor-server";
+/// Where the service keeps its data. Only its own user can look inside.
+const SERVICE_FOLDER: &str =
+    if cfg!(target_os = "macos") { "/Library/Application Support/Sensor-Server" } else { "/var/lib/sensor-server" };
 
 /// Where systemd says, then where the service is if there is one, and otherwise where this system keeps a program's data.
 fn default_folder() -> Option<PathBuf> {
     let folder = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    let service = || Some(PathBuf::from(SERVICE_FOLDER)).filter(|path| cfg!(target_os = "linux") && path.is_dir());
+    let service = || Some(PathBuf::from(SERVICE_FOLDER)).filter(|path| path.is_dir());
     folder("STATE_DIRECTORY").or_else(service).or_else(|| {
         if cfg!(target_os = "macos") {
             Some(folder("HOME")?.join("Library/Application Support/Sensor-Server"))

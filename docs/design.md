@@ -40,9 +40,9 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 
 **One lock guards the database**, because SQLite writes one at a time and a home has few apps. A long answer delays the next one by a fraction of a second.
 
-**On Linux, the service has a user of its own**, and systemd keeps it from everything but its folder and the network. The owner's commands find that folder by themselves and need `sudo`.
+**The service has a user of its own.** The owner's commands find its folder by themselves and need `sudo`. On Linux, systemd also keeps the service from everything but its folder and the network.
 
-**On a Mac, the service is a launchd daemon that runs as the owner**, and not an agent. macOS lets [a daemon use the local network](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy), and keeps an agent from it until somebody answers a prompt on the screen. Until then, an agent's announcement over Bonjour stays on the Mac itself, and the server can't tell.
+**On a Mac, that user must be a system user.** macOS [guards the local network](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). Apple's page says that every launchd daemon may use it. On macOS 26.7, that held for root and for system users, but a daemon that ran as a person was refused with "No route to host". A launchd agent waits for somebody to answer a prompt on the screen, and stops when they log out.
 
 **TLS uses AWS's cryptography library through rustls**, because it has the hybrid key exchange that the protocol asks for.
 

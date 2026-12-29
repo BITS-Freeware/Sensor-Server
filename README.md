@@ -50,7 +50,10 @@ In another terminal:
 sudo packaging/macos/service.sh install target/release/sensor-server
 ```
 
-The server then starts with the Mac, whether or not anyone is logged in, and runs as you. Type its commands without `sudo`, as in `sensor-server pair`. `sudo packaging/macos/service.sh remove` takes it away again and keeps the readings.
+The server then starts with the Mac, whether or not anyone is logged in, under a user of its own.
+
+- **Begin each command with `sudo`**, as in `sudo sensor-server pair`, because only the server's own user can look into its folder, `/Library/Application Support/Sensor-Server`.
+- **Removing the service keeps the readings.** `sudo packaging/macos/service.sh remove` does that, and `purge` in place of `remove` deletes them too.
 
 ## Layout
 
