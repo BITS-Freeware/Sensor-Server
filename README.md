@@ -44,6 +44,14 @@ In another terminal:
 - **Begin each command with `sudo`**, as in `sudo sensor-server pair`, because only the server's own user can look into its folder, `/var/lib/sensor-server`.
 - **Removing the package keeps the readings.** Purging it deletes them.
 
+### As a Service on a Mac
+
+```sh
+sudo packaging/macos/service.sh install target/release/sensor-server
+```
+
+The server then starts with the Mac, whether or not anyone is logged in, and runs as you. Type its commands without `sudo`, as in `sensor-server pair`. `sudo packaging/macos/service.sh remove` takes it away again and keeps the readings.
+
 ## Layout
 
 | Folder | Holds |
@@ -51,7 +59,7 @@ In another terminal:
 | [protocol/](protocol/) | The protocol between the server and an app: the page, the schema, a reference in Python, and test cases for any language |
 | [src/](src/), [tests/](tests/) | The server, in Rust |
 | [docs/](docs/) | [How the server is put together](docs/design.md) |
-| [packaging/](packaging/) | The service for systemd, and the package for Debian and Ubuntu |
+| [packaging/](packaging/) | The services for systemd and launchd, and the package for Debian and Ubuntu |
 | [tools/](tools/) | A check of the libraries' licenses |
 
 ## Taking Part
