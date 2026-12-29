@@ -1,59 +1,55 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Says what leaves this Mac when the same program announces itself in three ways. For a Mac that is thrown away afterward.
+# Says whose announcement leaves this Mac when daemons of different users make one. For a Mac that is thrown away
+# afterward.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d)
-chmod 755 "$work"
-sudo install -m 755 "$here/target/release/diagnose" /usr/local/bin/diagnose
-sudo ifconfig feth0 create
-sudo ifconfig feth1 create
-sudo ifconfig feth0 peer feth1
-sudo ifconfig feth1 up
-sudo ifconfig feth0 inet 10.77.0.1/24 up
-sleep 3
+work=$(mktemp -d /tmp/trial.XXXXXX)
+chmod 777 "$work"
+program=/usr/local/bin/diagnose
+sudo install -m 755 "$here/target/release/diagnose" "$program"
+sudo dscl . -create /Groups/_trial PrimaryGroupID 399
+sudo dscl . -create /Users/_trial UniqueID 399
+sudo dscl . -create /Users/_trial PrimaryGroupID 399
+sudo dscl . -create /Users/_trial UserShell /usr/bin/false
+sudo dscl . -create /Users/_trial NFSHomeDirectory /var/empty
+sudo dscl . -create /Users/_trial IsHidden 1
+sleep 2
 sw_vers
-ifconfig feth0
+id _trial
 
-trial() { # name, how to start it
-    echo "::group::$1"
-    sudo sh -c 'for card in en0 feth1; do tcpdump -l -n -i $card udp port 5353 >"$1.$card" 2>/dev/null & done; sleep 13; kill $(jobs -p)' sh "$work/$1" &
-    sleep 1
-    "$2" "$1" &
-    sleep 5
-    sudo python3 "$here/ask.py" feth1
-    sleep 5
-    for card in en0 feth1; do
-        echo "--- $1: $card, packets that name the trial: $(grep -c Trial "$work/$1.$card")"
-        cut -c1-230 "$work/$1.$card" | head -n 25
-    done
-    echo "--- $1: the library's log, where it sends or fails"
-    grep -i "fail\|error\|sent out\|add_interface\|no interface" "$work/$1.log" | cut -c1-230 | sort | uniq -c | sort -rn | cut -c1-240 | head -n 30
-    echo "--- $1: the library's log, in short"
-    grep -v "sent out" "$work/$1.log" | cut -c1-230 | head -n 40
-    echo "::endgroup::"
-}
-shell() { /usr/local/bin/diagnose >"$work/$1.log" 2>&1; }
-daemon() {
-    user=root
-    [ "$1" = daemon-of-root ] || user=$(id -un)
-    touch "$work/$1.log"
-    chmod 666 "$work/$1.log"
-    sudo tee "/Library/LaunchDaemons/$1.plist" >/dev/null <<PLIST
+start() { # name, user, and the command
+    name=$1 user=$2
+    shift 2
+    words=$(printf '<string>%s</string>' "$@")
+    sudo tee "/Library/LaunchDaemons/$name.plist" >/dev/null <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>Label</key><string>$1</string>
+<key>Label</key><string>$name</string>
 <key>UserName</key><string>$user</string>
-<key>ProgramArguments</key><array><string>/usr/local/bin/diagnose</string></array>
+<key>ProgramArguments</key><array>$words</array>
 <key>RunAtLoad</key><true/>
-<key>StandardErrorPath</key><string>$work/$1.log</string>
+<key>StandardErrorPath</key><string>$work/$name.log</string>
 </dict></plist>
 PLIST
-    sudo launchctl bootstrap system "/Library/LaunchDaemons/$1.plist"
+    sudo launchctl bootstrap system "/Library/LaunchDaemons/$name.plist"
 }
-trial from-a-shell shell
-trial daemon-of-the-owner daemon
-trial daemon-of-root daemon
-echo "::group::What the system says"
-sudo log show --last 3m --style compact --predicate '(eventMessage CONTAINS[c] "local network") OR (eventMessage CONTAINS "diagnose" AND subsystem BEGINSWITH "com.apple.network")' | cut -c1-300 | tail -n 40
-echo "::endgroup::"
+me=$(id -un)
+sudo sh -c 'tcpdump -l -n -i en0 udp port 5353 >"$1" 2>/dev/null & sleep 16; kill $!' sh "$work/en0" &
+sleep 2
+start trial-root root "$program" trial-root
+start trial-owner "$me" "$program" trial-owner
+start trial-role _trial "$program" trial-role
+start trial-daemon daemon "$program" trial-daemon
+start trial-nobody nobody "$program" trial-nobody
+start trial-root-then-owner root "$program" trial-root-then-owner "$(id -u)"
+start trial-root-then-role root "$program" trial-root-then-role 399
+start trial-sudo-to-owner root /usr/bin/sudo -u "$me" "$program" trial-sudo-to-owner
+sleep 5
+ps -axo user,pid,args | grep "[d]iagnose trial"
+sleep 11
+for name in trial-root trial-owner trial-role trial-daemon trial-nobody trial-root-then-owner trial-root-then-role trial-sudo-to-owner; do
+    log="$work/$name.log"
+    echo "$name: $(grep -c "SRV $name\.local" "$work/en0") announcements left, $(grep -c 'sent out.*en0' "$log") sends, $(grep -c 'Failed to send.*en0' "$log") refused"
+    [ -s "$log" ] || echo "  it wrote no log"
+done
