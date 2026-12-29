@@ -1,0 +1,591 @@
+{
+  "about": "Readings of one sensor, and the days a server gives for them. Worked out by hand.",
+  "cases": [
+    {
+      "name": "each reading stands until the next: (10000 + 8000 + 20000 + 15000) / 4",
+      "zone": "America/New_York",
+      "start": "2027-07-01",
+      "end": "2027-07-01",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T04:00:00.000Z",
+          "air_temperature_mdegc": 10000
+        },
+        {
+          "at": "2027-07-01T10:00:00.000Z",
+          "air_temperature_mdegc": 8000
+        },
+        {
+          "at": "2027-07-01T16:00:00.000Z",
+          "air_temperature_mdegc": 20000
+        },
+        {
+          "at": "2027-07-01T22:00:00.000Z",
+          "air_temperature_mdegc": 15000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 8000,
+            "mean_mdegc": 13250,
+            "high_mdegc": 20000,
+            "readings_count": 4,
+            "longest_gap_s": 21600
+          }
+        }
+      ]
+    },
+    {
+      "name": "the mean goes by time, not by reading: 0 for 23 hours and 24000 for 1",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-01",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T00:00:00.000Z",
+          "air_temperature_mdegc": 0
+        },
+        {
+          "at": "2027-07-01T23:00:00.000Z",
+          "air_temperature_mdegc": 24000
+        },
+        {
+          "at": "2027-07-01T23:30:00.000Z",
+          "air_temperature_mdegc": 24000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 0,
+            "mean_mdegc": 1000,
+            "high_mdegc": 24000,
+            "readings_count": 3,
+            "longest_gap_s": 82800
+          }
+        }
+      ]
+    },
+    {
+      "name": "clocks go forward: 23 hours, 1000 x 11 / 23 = 478.3",
+      "zone": "America/New_York",
+      "start": "2027-03-14",
+      "end": "2027-03-14",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-03-14T05:00:00.000Z",
+          "air_temperature_mdegc": 0
+        },
+        {
+          "at": "2027-03-14T17:00:00.000Z",
+          "air_temperature_mdegc": 1000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-03-14",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 0,
+            "mean_mdegc": 478,
+            "high_mdegc": 1000,
+            "readings_count": 2,
+            "longest_gap_s": 43200
+          }
+        }
+      ]
+    },
+    {
+      "name": "clocks go back: 25 hours, 1000 x 12 / 25 = 480",
+      "zone": "America/New_York",
+      "start": "2027-11-07",
+      "end": "2027-11-07",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-11-07T04:00:00.000Z",
+          "air_temperature_mdegc": 0
+        },
+        {
+          "at": "2027-11-07T17:00:00.000Z",
+          "air_temperature_mdegc": 1000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-11-07",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 0,
+            "mean_mdegc": 480,
+            "high_mdegc": 1000,
+            "readings_count": 2,
+            "longest_gap_s": 46800
+          }
+        }
+      ]
+    },
+    {
+      "name": "a day with no midnight begins at 1 AM, and has 23 hours",
+      "zone": "America/Sao_Paulo",
+      "start": "2018-11-03",
+      "end": "2018-11-04",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2018-11-04T02:59:59.000Z",
+          "air_temperature_mdegc": 500
+        },
+        {
+          "at": "2018-11-04T03:00:00.000Z",
+          "air_temperature_mdegc": 700
+        }
+      ],
+      "days": [
+        {
+          "on": "2018-11-03",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 500,
+            "mean_mdegc": 500,
+            "high_mdegc": 500,
+            "readings_count": 1,
+            "longest_gap_s": 86399
+          }
+        },
+        {
+          "on": "2018-11-04",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 700,
+            "mean_mdegc": 700,
+            "high_mdegc": 700,
+            "readings_count": 1,
+            "longest_gap_s": 82800
+          }
+        }
+      ]
+    },
+    {
+      "name": "a date that never happened is left out",
+      "zone": "Pacific/Apia",
+      "start": "2011-12-29",
+      "end": "2011-12-31",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2011-12-30T09:59:59.000Z",
+          "air_temperature_mdegc": 1
+        },
+        {
+          "at": "2011-12-30T10:00:00.000Z",
+          "air_temperature_mdegc": 2
+        }
+      ],
+      "days": [
+        {
+          "on": "2011-12-29",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 1,
+            "mean_mdegc": 1,
+            "high_mdegc": 1,
+            "readings_count": 1,
+            "longest_gap_s": 86399
+          }
+        },
+        {
+          "on": "2011-12-31",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 2,
+            "mean_mdegc": 2,
+            "high_mdegc": 2,
+            "readings_count": 1,
+            "longest_gap_s": 86400
+          }
+        }
+      ]
+    },
+    {
+      "name": "a zone that is 5 hours and 45 minutes ahead",
+      "zone": "Asia/Kathmandu",
+      "start": "2027-07-01",
+      "end": "2027-07-02",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T18:14:59.000Z",
+          "air_temperature_mdegc": 1
+        },
+        {
+          "at": "2027-07-01T18:15:00.000Z",
+          "air_temperature_mdegc": 2
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 1,
+            "mean_mdegc": 1,
+            "high_mdegc": 1,
+            "readings_count": 1,
+            "longest_gap_s": 86399
+          }
+        },
+        {
+          "on": "2027-07-02",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 2,
+            "mean_mdegc": 2,
+            "high_mdegc": 2,
+            "readings_count": 1,
+            "longest_gap_s": 86400
+          }
+        }
+      ]
+    },
+    {
+      "name": "halves round to even: 1.5, 2.5, -1.5, and -2.5",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-04",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T00:00:00.000Z",
+          "air_temperature_mdegc": 1
+        },
+        {
+          "at": "2027-07-01T12:00:00.000Z",
+          "air_temperature_mdegc": 2
+        },
+        {
+          "at": "2027-07-02T00:00:00.000Z",
+          "air_temperature_mdegc": 2
+        },
+        {
+          "at": "2027-07-02T12:00:00.000Z",
+          "air_temperature_mdegc": 3
+        },
+        {
+          "at": "2027-07-03T00:00:00.000Z",
+          "air_temperature_mdegc": -1
+        },
+        {
+          "at": "2027-07-03T12:00:00.000Z",
+          "air_temperature_mdegc": -2
+        },
+        {
+          "at": "2027-07-04T00:00:00.000Z",
+          "air_temperature_mdegc": -2
+        },
+        {
+          "at": "2027-07-04T12:00:00.000Z",
+          "air_temperature_mdegc": -3
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 1,
+            "mean_mdegc": 2,
+            "high_mdegc": 2,
+            "readings_count": 2,
+            "longest_gap_s": 43200
+          }
+        },
+        {
+          "on": "2027-07-02",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 2,
+            "mean_mdegc": 2,
+            "high_mdegc": 3,
+            "readings_count": 2,
+            "longest_gap_s": 43200
+          }
+        },
+        {
+          "on": "2027-07-03",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": -2,
+            "mean_mdegc": -2,
+            "high_mdegc": -1,
+            "readings_count": 2,
+            "longest_gap_s": 43200
+          }
+        },
+        {
+          "on": "2027-07-04",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": -3,
+            "mean_mdegc": -2,
+            "high_mdegc": -2,
+            "readings_count": 2,
+            "longest_gap_s": 43200
+          }
+        }
+      ]
+    },
+    {
+      "name": "the time before the first reading counts as a gap and not in the mean",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-01",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T16:00:00.000Z",
+          "air_temperature_mdegc": 3000
+        },
+        {
+          "at": "2027-07-01T20:00:00.000Z",
+          "air_temperature_mdegc": 5000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 3000,
+            "mean_mdegc": 4000,
+            "high_mdegc": 5000,
+            "readings_count": 2,
+            "longest_gap_s": 57600
+          }
+        }
+      ]
+    },
+    {
+      "name": "a gap rounds up to a second",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-01",
+      "now": "2027-07-01T00:00:03.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T00:00:00.000Z",
+          "air_temperature_mdegc": 0
+        },
+        {
+          "at": "2027-07-01T00:00:02.001Z",
+          "air_temperature_mdegc": 3000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": false,
+          "air_temperature": {
+            "low_mdegc": 0,
+            "mean_mdegc": 999,
+            "high_mdegc": 3000,
+            "readings_count": 2,
+            "longest_gap_s": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "a day that is still running ends now",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-02",
+      "now": "2027-07-01T12:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T00:00:00.000Z",
+          "air_temperature_mdegc": 0
+        },
+        {
+          "at": "2027-07-01T09:00:00.000Z",
+          "air_temperature_mdegc": 4000
+        },
+        {
+          "at": "2027-07-01T13:00:00.000Z",
+          "air_temperature_mdegc": 9000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": false,
+          "air_temperature": {
+            "low_mdegc": 0,
+            "mean_mdegc": 1000,
+            "high_mdegc": 4000,
+            "readings_count": 2,
+            "longest_gap_s": 32400
+          }
+        }
+      ]
+    },
+    {
+      "name": "the only reading is this very moment",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-01",
+      "now": "2027-07-01T06:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T06:00:00.000Z",
+          "air_temperature_mdegc": 7000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": false,
+          "air_temperature": {
+            "low_mdegc": 7000,
+            "mean_mdegc": 7000,
+            "high_mdegc": 7000,
+            "readings_count": 1,
+            "longest_gap_s": 21600
+          }
+        }
+      ]
+    },
+    {
+      "name": "a day is over at the moment that the next one begins",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-01",
+      "now": "2027-07-02T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T06:00:00.000Z",
+          "air_temperature_mdegc": 7000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "air_temperature": {
+            "low_mdegc": 7000,
+            "mean_mdegc": 7000,
+            "high_mdegc": 7000,
+            "readings_count": 1,
+            "longest_gap_s": 64800
+          }
+        }
+      ]
+    },
+    {
+      "name": "rain adds up, wind keeps its strongest, and each measure has its own gaps",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-02",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T06:00:00.000Z",
+          "rain_um": 254,
+          "wind_gust_mm_per_s": 3000
+        },
+        {
+          "at": "2027-07-01T12:00:00.000Z",
+          "rain_um": 0,
+          "humidity_ppm": 700000
+        },
+        {
+          "at": "2027-07-01T18:00:00.000Z",
+          "rain_um": 508,
+          "wind_gust_mm_per_s": 9000
+        },
+        {
+          "at": "2027-07-02T00:00:00.000Z",
+          "rain_um": 1000
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "humidity": {
+            "low_ppm": 700000,
+            "mean_ppm": 700000,
+            "high_ppm": 700000,
+            "readings_count": 1,
+            "longest_gap_s": 43200
+          },
+          "rain": {
+            "total_um": 762,
+            "readings_count": 3,
+            "longest_gap_s": 21600
+          },
+          "wind_gust": {
+            "high_mm_per_s": 9000,
+            "readings_count": 2,
+            "longest_gap_s": 43200
+          }
+        },
+        {
+          "on": "2027-07-02",
+          "over": true,
+          "rain": {
+            "total_um": 1000,
+            "readings_count": 1,
+            "longest_gap_s": 86400
+          }
+        }
+      ]
+    },
+    {
+      "name": "light through a day: (0 x 6 + 400 x 6 + 90001 x 6 + 0 x 6) / 24 = 22600.25",
+      "zone": "UTC",
+      "start": "2027-07-01",
+      "end": "2027-07-01",
+      "now": "2030-01-01T00:00:00.000Z",
+      "readings": [
+        {
+          "at": "2027-07-01T00:00:00.000Z",
+          "light_lx": 0
+        },
+        {
+          "at": "2027-07-01T06:00:00.000Z",
+          "light_lx": 400
+        },
+        {
+          "at": "2027-07-01T12:00:00.000Z",
+          "light_lx": 90001
+        },
+        {
+          "at": "2027-07-01T18:00:00.000Z",
+          "light_lx": 0
+        }
+      ],
+      "days": [
+        {
+          "on": "2027-07-01",
+          "over": true,
+          "light": {
+            "low_lx": 0,
+            "mean_lx": 22600,
+            "high_lx": 90001,
+            "readings_count": 4,
+            "longest_gap_s": 21600
+          }
+        }
+      ]
+    }
+  ]
+}

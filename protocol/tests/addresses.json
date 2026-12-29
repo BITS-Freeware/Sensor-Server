@@ -1,0 +1,21 @@
+[
+  {"name": "this machine", "address": "127.0.0.1", "at_home": true},
+  {"name": "this machine, IPv6", "address": "::1", "at_home": true},
+  {"name": "the same network", "address": "192.168.1.20", "interfaces": ["192.168.1.0/24", "2001:db8:7:1::/64"], "at_home": true},
+  {"name": "another private network at home", "address": "192.168.40.7", "interfaces": ["192.168.1.0/24", "2001:db8:7:1::/64"], "at_home": true},
+  {"name": "a large private network", "address": "10.8.0.6", "at_home": true},
+  {"name": "the last address of 172.16.0.0/12", "address": "172.31.255.255", "at_home": true},
+  {"name": "just past it", "address": "172.32.0.0", "at_home": false},
+  {"name": "link-local", "address": "169.254.10.1", "at_home": true},
+  {"name": "link-local, IPv6", "address": "fe80::1c2d:3e4f", "at_home": true},
+  {"name": "link-local, IPv6, with its interface", "address": "fe80::1c2d:3e4f%en0", "at_home": true},
+  {"name": "a private IPv6 address", "address": "fd12:3456:789a::5", "at_home": true},
+  {"name": "a public IPv6 address on the server's own network", "address": "2001:db8:7:1::20", "interfaces": ["192.168.1.0/24", "2001:db8:7:1::/64"], "at_home": true},
+  {"name": "a public IPv6 address in the next network", "address": "2001:db8:7:2::20", "interfaces": ["192.168.1.0/24", "2001:db8:7:1::/64"], "at_home": false},
+  {"name": "a public IPv6 address, with no IPv6 at home", "address": "2001:db8:7:1::20", "interfaces": ["192.168.1.0/24"], "at_home": false},
+  {"name": "a public address", "address": "203.0.113.9", "interfaces": ["192.168.1.0/24", "2001:db8:7:1::/64"], "at_home": false},
+  {"name": "a public IPv4 address beside the server's own", "address": "203.0.113.9", "interfaces": ["203.0.113.0/24"], "at_home": false},
+  {"name": "a carrier's shared address", "address": "100.64.0.9", "at_home": false},
+  {"name": "a private address written as IPv6", "address": "::ffff:192.168.1.20", "at_home": true},
+  {"name": "a public address written as IPv6", "address": "::ffff:203.0.113.9", "interfaces": ["192.168.1.0/24", "2001:db8:7:1::/64"], "at_home": false}
+]

@@ -1,0 +1,65 @@
+{
+  "server": {
+    "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+    "name": "Home sensors",
+    "software": "reference 0.1"
+  },
+  "sensors": {
+    "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+      "name": "Greenhouse",
+      "measures": [
+        "air_temperature",
+        "humidity"
+      ],
+      "battery": "low",
+      "shared": true,
+      "readings": [
+        {
+          "at": "2027-04-10T09:00:00.000Z",
+          "air_temperature_mdegc": 4200,
+          "humidity_ppm": 910000
+        },
+        {
+          "at": "2027-04-10T15:00:00.000Z",
+          "air_temperature_mdegc": 21500,
+          "humidity_ppm": 480000
+        },
+        {
+          "at": "2027-04-11T09:00:00.000Z",
+          "air_temperature_mdegc": -600,
+          "humidity_ppm": 1000000
+        }
+      ]
+    },
+    "8a1d4e6f-2b3c-4d5e-8f90-a1b2c3d4e5f6": {
+      "name": "North bed",
+      "measures": [
+        "soil_temperature",
+        "soil_moisture",
+        "rain"
+      ],
+      "shared": true,
+      "readings": [
+        {
+          "at": "2027-04-10T12:00:00.000Z",
+          "soil_temperature_mdegc": 9800,
+          "soil_moisture_ppm": 310000,
+          "rain_um": 2540
+        }
+      ]
+    },
+    "c0ffee00-1234-4abc-9def-001122334455": {
+      "name": "Hallway",
+      "measures": [
+        "air_temperature"
+      ],
+      "shared": false,
+      "readings": [
+        {
+          "at": "2027-04-10T12:00:00.000Z",
+          "air_temperature_mdegc": 20000
+        }
+      ]
+    }
+  }
+}

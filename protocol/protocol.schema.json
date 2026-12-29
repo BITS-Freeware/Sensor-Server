@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:bristlecone:home-sensors:v1",
+  "title": "Home Sensor Protocol",
+  "description": "Every message between a home sensor server and an app. The meaning is in protocol.md. The definition in $defs with the name in a message's format field describes it. Every number is an integer, and its unit is the suffix of the field that holds it.",
+  "anyOf": [
+    { "$ref": "#/$defs/about" },
+    { "$ref": "#/$defs/pair" },
+    { "$ref": "#/$defs/paired" },
+    { "$ref": "#/$defs/sensors" },
+    { "$ref": "#/$defs/days" },
+    { "$ref": "#/$defs/readings" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "about": {
+      "description": "Answers GET /about, to anyone. It says nothing of the sensors or their owner.",
+      "type": "object",
+      "properties": {
+        "format": { "const": "about" },
+        "id": { "$ref": "#/$defs/uuid" },
+        "paths": {
+          "description": "The major versions served, each by the first part of its addresses.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^v[1-9][0-9]*$" },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      },
+      "required": ["format", "id", "paths"],
+      "additionalProperties": false
+    },
+    "pair": {
+      "description": "The body of POST /v1/pair.",
+      "type": "object",
+      "properties": {
+        "format": { "const": "pair" },
+        "version": { "$ref": "#/$defs/version" },
+        "secret": { "description": "The last eight symbols of the pairing code before its check symbol.", "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{8}$" },
+        "client": { "description": "What the server's owner will see this app called in the list of paired apps.", "$ref": "#/$defs/name" }
+      },
+      "required": ["format", "version", "secret", "client"],
+      "additionalProperties": false
+    },
+    "paired": {
+      "description": "Answers POST /v1/pair. The token is shown this once.",
+      "type": "object",
+      "properties": {
+        "format": { "const": "paired" },
+        "version": { "$ref": "#/$defs/version" },
+        "token": { "description": "256 random bits in unpadded base64url.", "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+        "server": { "$ref": "#/$defs/server" }
+      },
+      "required": ["format", "version", "token", "server"],
+      "additionalProperties": false
+    },
+    "sensors": {
+      "description": "Answers GET /v1/sensors: every sensor that the owner shares, with its latest reading.",
+      "type": "object",
+      "properties": {
+        "format": { "const": "sensors" },
+        "version": { "$ref": "#/$defs/version" },
+        "server": { "$ref": "#/$defs/server" },
+        "now": { "description": "The server's clock.", "$ref": "#/$defs/instant" },
+        "sensors": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/uuid" },
+          "additionalProperties": { "$ref": "#/$defs/sensor" },
+          "maxProperties": 256
+        }
+      },
+      "required": ["format", "version", "server", "now", "sensors"],
+      "additionalProperties": false
+    },
+    "days": {
+      "description": "Answers GET /v1/days: one sensor's days, oldest first. A day without a reading is left out.",
+      "type": "object",
+      "properties": {
+        "format": { "const": "days" },
+        "version": { "$ref": "#/$defs/version" },
+        "sensor": { "$ref": "#/$defs/uuid" },
+        "zone": { "$ref": "#/$defs/zone" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/day" }, "maxItems": 400 }
+      },
+      "required": ["format", "version", "sensor", "zone", "days"],
+      "additionalProperties": false
+    },
+    "readings": {
+      "description": "Answers GET /v1/readings: one sensor's readings, oldest first.",
+      "type": "object",
+      "properties": {
+        "format": { "const": "readings" },
+        "version": { "$ref": "#/$defs/version" },
+        "sensor": { "$ref": "#/$defs/uuid" },
+        "readings": { "type": "array", "items": { "$ref": "#/$defs/reading" }, "maxItems": 1000 },
+        "next": { "description": "Present when more readings follow. Ask again with this as start.", "$ref": "#/$defs/instant" }
+      },
+      "required": ["format", "version", "sensor", "readings"],
+      "additionalProperties": false
+    },
+    "error": {
+      "description": "Answers a request that failed. The app has its own words for each code.",
+      "type": "object",
+      "properties": {
+        "format": { "const": "error" },
+        "version": { "$ref": "#/$defs/version" },
+        "code": { "enum": ["bad_request", "not_paired", "code_refused", "not_found", "busy"] }
+      },
+      "required": ["format", "version", "code"],
+      "additionalProperties": false
+    },
+    "server": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "Made when the server is set up, and never changed.", "$ref": "#/$defs/uuid" },
+        "name": { "description": "The name that the owner gave the server.", "$ref": "#/$defs/name" },
+        "software": { "description": "The program and its version, for a report of a problem.", "$ref": "#/$defs/name" }
+      },
+      "required": ["id", "name", "software"],
+      "additionalProperties": false
+    },
+    "sensor": {
+      "type": "object",
+      "properties": {
+        "name": { "description": "The name that the owner gave the sensor.", "$ref": "#/$defs/name" },
+        "measures": { "description": "What the sensor can measure.", "type": "array", "items": { "$ref": "#/$defs/measure" }, "minItems": 1, "maxItems": 32, "uniqueItems": true },
+        "battery": { "description": "Left out when the device doesn't say.", "enum": ["ok", "low"] },
+        "latest": { "description": "Left out until the first reading.", "$ref": "#/$defs/reading" }
+      },
+      "required": ["name", "measures"],
+      "additionalProperties": false
+    },
+    "measure": { "enum": ["air_temperature", "soil_temperature", "humidity", "soil_moisture", "light", "rain", "wind_gust"] },
+    "reading": {
+      "description": "What one sensor measured at one instant. At least one value.",
+      "type": "object",
+      "properties": {
+        "at": { "$ref": "#/$defs/instant" },
+        "air_temperature_mdegc": { "$ref": "#/$defs/temperature" },
+        "soil_temperature_mdegc": { "$ref": "#/$defs/temperature" },
+        "humidity_ppm": { "description": "Relative humidity.", "$ref": "#/$defs/fraction" },
+        "soil_moisture_ppm": { "description": "On the device's own scale, which is seldom the true share of water in the soil.", "$ref": "#/$defs/fraction" },
+        "light_lx": { "description": "Illuminance.", "$ref": "#/$defs/light" },
+        "rain_um": { "description": "Rain since this sensor's previous reading of rain.", "$ref": "#/$defs/rain" },
+        "wind_gust_mm_per_s": { "description": "The strongest wind since this sensor's previous reading of wind.", "$ref": "#/$defs/wind" }
+      },
+      "required": ["at"],
+      "additionalProperties": false,
+      "minProperties": 2
+    },
+    "day": {
+      "description": "One sensor's calendar day in the zone that the app named. At least one measure.",
+      "type": "object",
+      "properties": {
+        "on": { "$ref": "#/$defs/date" },
+        "over": { "description": "False while the day is still running by the server's clock.", "type": "boolean" },
+        "air_temperature": { "$ref": "#/$defs/temperature_day" },
+        "soil_temperature": { "$ref": "#/$defs/temperature_day" },
+        "humidity": { "$ref": "#/$defs/fraction_day" },
+        "soil_moisture": { "$ref": "#/$defs/fraction_day" },
+        "light": { "$ref": "#/$defs/light_day" },
+        "rain": {
+          "type": "object",
+          "properties": { "total_um": { "$ref": "#/$defs/rain" }, "readings_count": { "$ref": "#/$defs/readings_count" }, "longest_gap_s": { "$ref": "#/$defs/longest_gap" } },
+          "required": ["total_um", "readings_count", "longest_gap_s"],
+          "additionalProperties": false
+        },
+        "wind_gust": {
+          "type": "object",
+          "properties": { "high_mm_per_s": { "$ref": "#/$defs/wind" }, "readings_count": { "$ref": "#/$defs/readings_count" }, "longest_gap_s": { "$ref": "#/$defs/longest_gap" } },
+          "required": ["high_mm_per_s", "readings_count", "longest_gap_s"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["on", "over"],
+      "additionalProperties": false,
+      "minProperties": 3
+    },
+    "temperature_day": {
+      "type": "object",
+      "properties": {
+        "low_mdegc": { "$ref": "#/$defs/temperature" },
+        "mean_mdegc": { "$ref": "#/$defs/temperature" },
+        "high_mdegc": { "$ref": "#/$defs/temperature" },
+        "readings_count": { "$ref": "#/$defs/readings_count" },
+        "longest_gap_s": { "$ref": "#/$defs/longest_gap" }
+      },
+      "required": ["low_mdegc", "mean_mdegc", "high_mdegc", "readings_count", "longest_gap_s"],
+      "additionalProperties": false,
+      "x-ordered": ["low_mdegc", "mean_mdegc", "high_mdegc"]
+    },
+    "fraction_day": {
+      "type": "object",
+      "properties": {
+        "low_ppm": { "$ref": "#/$defs/fraction" },
+        "mean_ppm": { "$ref": "#/$defs/fraction" },
+        "high_ppm": { "$ref": "#/$defs/fraction" },
+        "readings_count": { "$ref": "#/$defs/readings_count" },
+        "longest_gap_s": { "$ref": "#/$defs/longest_gap" }
+      },
+      "required": ["low_ppm", "mean_ppm", "high_ppm", "readings_count", "longest_gap_s"],
+      "additionalProperties": false,
+      "x-ordered": ["low_ppm", "mean_ppm", "high_ppm"]
+    },
+    "light_day": {
+      "type": "object",
+      "properties": {
+        "low_lx": { "$ref": "#/$defs/light" },
+        "mean_lx": { "$ref": "#/$defs/light" },
+        "high_lx": { "$ref": "#/$defs/light" },
+        "readings_count": { "$ref": "#/$defs/readings_count" },
+        "longest_gap_s": { "$ref": "#/$defs/longest_gap" }
+      },
+      "required": ["low_lx", "mean_lx", "high_lx", "readings_count", "longest_gap_s"],
+      "additionalProperties": false,
+      "x-ordered": ["low_lx", "mean_lx", "high_lx"]
+    },
+    "readings_count": { "description": "How many readings the figures come from.", "type": "integer", "minimum": 1, "maximum": 100000000 },
+    "longest_gap": { "description": "The longest time in the day without a reading, rounded up to a second.", "type": "integer", "minimum": 0, "maximum": 180000 },
+    "temperature": { "description": "Thousandths of a degree Celsius. A value outside these limits is a broken sensor's, and is never sent.", "type": "integer", "minimum": -95000, "maximum": 100000 },
+    "fraction": { "description": "Parts per million: 1000000 is the whole.", "type": "integer", "minimum": 0, "maximum": 1000000 },
+    "light": { "description": "Lux. Full sun is about 100000.", "type": "integer", "minimum": 0, "maximum": 300000 },
+    "rain": { "description": "Micrometers of water.", "type": "integer", "minimum": 0, "maximum": 100000000 },
+    "wind": { "description": "Millimeters per second.", "type": "integer", "minimum": 0, "maximum": 150000 },
+    "name": { "description": "One line of a person's words, in Unicode NFC, without control characters. Shown as plain text only.", "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$" },
+    "version": { "description": "MAJOR.MINOR of this protocol. A minor version only adds.", "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "date": { "type": "string", "pattern": "^(1[6-9]|2[0-9])[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "format": "date" },
+    "instant": { "description": "A moment in UTC, to the millisecond.", "type": "string", "pattern": "^2[0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$", "format": "date-time" },
+    "zone": { "description": "An IANA time zone name.", "type": "string", "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$" }
+  }
+}
