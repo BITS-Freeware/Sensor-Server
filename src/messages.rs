@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a message from an MQTT broker says about a sensor. `protocol/mqtt.md` is the authority.
 
-use std::collections::HashSet;
-
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -90,36 +88,58 @@ pub fn is_filter(text: &str) -> bool {
 /// What a message says to each of the owner's topics that cover it. A message that the broker kept from before says
 /// nothing about now, so it counts only if it holds its own time.
 pub fn read(topics: &[Topic], topic: &str, message: &[u8], kept: bool, now: Millis) -> Vec<Heard> {
-    let mut out: Vec<Heard> = Vec::new();
-    let mut parts = HashSet::new();
     if message.len() > MOST_MESSAGE || topic.len() > MOST_TOPIC {
-        return out;
+        return Vec::new();
     }
     let text = std::str::from_utf8(message).unwrap_or_default();
     let object = serde_json::from_str::<Map<String, Value>>(text).ok();
-    for chosen in topics.iter().filter(|chosen| covers(&chosen.filter, topic)) {
-        let (part, name) = match &chosen.sensor {
-            Some(name) => (format!("named/{name}"), name.clone()),
-            None => (format!("topic/{topic}"), name(&chosen.filter, topic)),
-        };
-        if !parts.insert(part.clone()) {
-            continue; // two topics of the owner's name the same sensor, and rain must count once
-        }
-        if chosen.reads.is_empty() && object.as_ref().is_some_and(is_report) {
+    let mut out = Vec::new();
+    for Wanted { part, name, reads } in wanted(topics, topic) {
+        if reads.is_empty() && object.as_ref().is_some_and(is_report) {
             let timed = |heard: &Heard| !kept || heard.reading.at != now;
             let reports = devices::reports(message, &name, now).unwrap_or_default();
             out.extend(reports.into_iter().filter(timed).map(|heard| {
                 let part = if heard.part.is_empty() { part.clone() } else { format!("{part}/{}", heard.part) };
                 Heard { part, ..heard }
             }));
-            continue;
-        }
-        if !kept {
-            let reads = if chosen.reads.is_empty() { object.as_ref().map(known).unwrap_or_default() } else { chosen.reads.clone() };
+        } else if !kept {
+            let reads = if reads.is_empty() { object.as_ref().map(known).unwrap_or_default() } else { reads };
             out.extend(values(&reads, text, object.as_ref()).map(|(values, rain)| {
                 let battery_low = object.as_ref().and_then(battery_low);
                 Heard { part, name, reading: Reading { at: now, values }, rain, battery_low }
             }));
+        }
+    }
+    out
+}
+
+/// One sensor to look for in a message.
+struct Wanted {
+    part: String,
+    name: String,
+    /// If it is empty, `KNOWN` says.
+    reads: Vec<Read>,
+}
+
+/// The sensors that the owner's topics name for a message, each of them once, so that rain counts once.
+fn wanted(topics: &[Topic], topic: &str) -> Vec<Wanted> {
+    let covering = || topics.iter().filter(|chosen| covers(&chosen.filter, topic));
+    let told = covering().any(|chosen| !chosen.reads.is_empty()); // then there is nothing to guess
+    let mut out: Vec<Wanted> = Vec::new();
+    for chosen in covering().filter(|chosen| !told || !chosen.reads.is_empty()) {
+        let (part, name) = match &chosen.sensor {
+            Some(name) => (format!("named/{name}"), name.clone()),
+            None => (format!("topic/{topic}"), name(&chosen.filter, topic)),
+        };
+        match out.iter_mut().find(|wanted| wanted.part == part) {
+            Some(wanted) => {
+                for read in &chosen.reads {
+                    if !wanted.reads.iter().any(|before| before.measure == read.measure) {
+                        wanted.reads.push(read.clone());
+                    }
+                }
+            }
+            None => out.push(Wanted { part, name, reads: chosen.reads.clone() }),
         }
     }
     out

@@ -38,6 +38,8 @@ Without `--read`, the server looks in a JSON object for the fields that Zigbee2M
 
 `--read` says where a measure stands, as `MEASURE`, `MEASURE=FIELD`, or `MEASURE=FIELD:UNIT`. Without a field, the whole message is the number. A dot reaches into an inner object. It can be given once for each measure.
 
+**What you say comes before what the server knows.** You can listen to `zigbee2mqtt/#`, and then say what to read from the one device that needs it. That device is then read only as you said.
+
 ```sh
 sensor-server mqtt add tele/balcony/SENSOR --read air_temperature=AM2301.Temperature --read humidity=AM2301.Humidity
 sensor-server mqtt add zigbee2mqtt/bed --read soil_temperature=temperature --read soil_moisture=soil_moisture

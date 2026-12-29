@@ -148,6 +148,45 @@
       ]
     },
     {
+      "name": "Every topic, and what to read from one of them",
+      "topics": [
+        { "topic": "zigbee2mqtt/#" },
+        { "topic": "zigbee2mqtt/compost", "read": [{ "measure": "soil_temperature", "field": "temperature", "unit": "c" }] },
+        { "topic": "zigbee2mqtt/bed", "sensor": "Bed", "read": [{ "measure": "soil_moisture", "field": "moist", "unit": "%" }] },
+        { "topic": "zigbee2mqtt/bed", "sensor": "Bed", "read": [{ "measure": "soil_temperature", "field": "temperature", "unit": "c" }] }
+      ],
+      "steps": [
+        {
+          "name": "what the owner said comes before what the server knows",
+          "now": "2027-04-10T09:00:00.000Z",
+          "topic": "zigbee2mqtt/compost",
+          "message": { "temperature": 55.5, "humidity": 90 },
+          "sensors": { "zigbee2mqtt/compost": [{ "at": "2027-04-10T09:00:00.000Z", "soil_temperature_mdegc": 55500 }] }
+        },
+        {
+          "name": "two choices add up to one sensor, and the server doesn't guess at another",
+          "now": "2027-04-10T09:01:00.000Z",
+          "topic": "zigbee2mqtt/bed",
+          "message": { "temperature": 9.8, "moist": 31 },
+          "sensors": {
+            "zigbee2mqtt/compost": [{ "at": "2027-04-10T09:00:00.000Z", "soil_temperature_mdegc": 55500 }],
+            "Bed": [{ "at": "2027-04-10T09:01:00.000Z", "soil_temperature_mdegc": 9800, "soil_moisture_ppm": 310000 }]
+          }
+        },
+        {
+          "name": "every other topic is read as before",
+          "now": "2027-04-10T09:02:00.000Z",
+          "topic": "zigbee2mqtt/shelf",
+          "message": { "temperature": 20 },
+          "sensors": {
+            "zigbee2mqtt/compost": [{ "at": "2027-04-10T09:00:00.000Z", "soil_temperature_mdegc": 55500 }],
+            "Bed": [{ "at": "2027-04-10T09:01:00.000Z", "soil_temperature_mdegc": 9800, "soil_moisture_ppm": 310000 }],
+            "shelf": [{ "at": "2027-04-10T09:02:00.000Z", "air_temperature_mdegc": 20000 }]
+          }
+        }
+      ]
+    },
+    {
       "name": "One message with two sensors, and a topic that is chosen twice",
       "topics": [
         { "topic": "board/#", "sensor": "Left", "read": [{ "measure": "soil_moisture", "field": "probes.left", "unit": "%" }] },
