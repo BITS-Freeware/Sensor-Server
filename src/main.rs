@@ -3,6 +3,7 @@
 //! once, and nobody can reach them over the network.
 
 use std::error::Error;
+use std::io::IsTerminal;
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -15,9 +16,11 @@ use qrcode::render::unicode::Dense1x2;
 use tokio::signal::unix::{SignalKind, signal};
 
 use sensor_server::measure::{Correction, Measure, decimal, parse_decimal};
+use sensor_server::messages::{self, Read, Topic};
 use sensor_server::network::Identity;
-use sensor_server::store::{MOST_SHARED, Sensor, Store};
-use sensor_server::{announce, api, code, devices, home, network, when};
+use sensor_server::store::{BROKER, Broker, MOST_SHARED, Sensor, Store};
+use sensor_server::units::Unit;
+use sensor_server::{announce, api, code, devices, home, mqtt, network, when};
 
 type Done = Result<(), Box<dyn Error>>;
 
@@ -42,6 +45,11 @@ enum Command {
     Devices {
         #[command(subcommand)]
         change: Option<Devices>,
+    },
+    /// Show the MQTT broker and the topics to listen to, or change them
+    Mqtt {
+        #[command(subcommand)]
+        change: Option<Mqtt>,
     },
     /// List the paired apps, or remove one
     Apps {
@@ -71,6 +79,35 @@ enum Devices {
     /// Make an address for a device, or for a gateway with many sensors, to send readings to
     Add { name: String },
     /// Stop listening to a device. Its sensors stay, with their readings
+    Remove { number: i64 },
+}
+
+#[derive(Subcommand)]
+enum Mqtt {
+    /// Say where the broker is. It must be in the home network
+    Broker {
+        /// Its name or address, such as `localhost`
+        host: String,
+        #[arg(long, default_value_t = 1883, value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+        /// The user to log in as. The command then asks for the password, or reads it from a pipe
+        #[arg(long)]
+        user: Option<String>,
+    },
+    /// Forget the broker, and stop listening to it
+    Forget,
+    /// Listen to a topic, such as `zigbee2mqtt/+`
+    Add {
+        topic: String,
+        /// What to read, as MEASURE, MEASURE=FIELD, or MEASURE=FIELD:UNIT. Without it, the server looks for the fields
+        /// it knows. Without a field, the whole message is the number
+        #[arg(long, value_name = "WHAT", value_parser = to_read)]
+        read: Vec<Read>,
+        /// Let every message belong to one sensor with this name. Otherwise, each topic is a sensor
+        #[arg(long, value_name = "NAME")]
+        sensor: Option<String>,
+    },
+    /// Stop listening to a topic. Its sensors stay, with their readings
     Remove { number: i64 },
 }
 
@@ -159,6 +196,8 @@ fn run(cli: Cli) -> Done {
         Command::Devices { change: None } => list_devices(&store),
         Command::Devices { change: Some(Devices::Add { name }) } => add_device(&mut store, valid_name(&name)?),
         Command::Devices { change: Some(Devices::Remove { number }) } => found(store.remove_device(number)?, "device", number),
+        Command::Mqtt { change: None } => show_mqtt(&store),
+        Command::Mqtt { change: Some(change) } => change_mqtt(&mut store, change),
         Command::Apps { change: None } => list_apps(&store),
         Command::Apps { change: Some(Apps::Remove { number }) } => found(store.remove_app(number)?, "app", number),
         Command::Sensors { change: None } => list_sensors(&store),
@@ -194,7 +233,8 @@ async fn serve(store: Store) -> Done {
     tokio::select! {
         ended = network::serve(listener, store.clone()) => match ended? {},
         () = announce::announce(store.clone(), port) => Ok(()),
-        () = hear_devices(store) => Ok(()),
+        () = hear_devices(store.clone()) => Ok(()),
+        () = mqtt::listen(store) => Ok(()),
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = stop.recv() => Ok(()),
     }
@@ -271,7 +311,7 @@ fn pair(store: &mut Store) -> Done {
     if !addresses.is_empty() {
         println!("This server's addresses: {}", addresses.join(", "));
     }
-    if TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(1)).is_err() {
+    if !is_running(port) {
         println!("The server isn't running yet. Start it with `sensor-server run`.");
     }
     println!("The code works once, for five minutes. Waiting for the app.");
@@ -285,6 +325,99 @@ fn pair(store: &mut Store) -> Done {
         }
         None => Err("no app paired. Run `sensor-server pair` for a new code".into()),
     }
+}
+
+fn is_running(port: u16) -> bool {
+    TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(1)).is_ok()
+}
+
+fn show_mqtt(store: &Store) -> Done {
+    let Some(broker) = store.broker()? else {
+        println!("No MQTT broker. `sensor-server mqtt broker` says where one is.");
+        return Ok(());
+    };
+    let user = broker.login.map_or(String::new(), |(user, _)| format!(", as {user}"));
+    println!("Broker  {}, port {}{user}", broker.host, broker.port);
+    let topics = store.topics()?;
+    let state = match store.broker_state()? {
+        _ if topics.is_empty() => "waits for a topic. `sensor-server mqtt add` names one".into(),
+        _ if !is_running(store.port()?) => "the server isn't running".into(),
+        state => state.unwrap_or_else(|| "not connected yet".into()),
+    };
+    println!("State   {state}");
+    if let Some(at) = store.broker_heard_at()? {
+        println!("Heard   a reading at {}", when::instant(at));
+    }
+    for topic in topics {
+        println!("{:>4}  {}", topic.number, describe(&topic));
+    }
+    Ok(())
+}
+
+fn describe(topic: &Topic) -> String {
+    let reads = topic.reads.iter().map(|read| {
+        let field = read.field.as_ref().map_or("the message".into(), |field| format!("`{field}`"));
+        format!("{} from {field} in {}", read.measure.name(), read.unit.name())
+    });
+    let reads = reads.collect::<Vec<_>>().join(", ");
+    let sensor = topic.sensor.as_ref().map_or(String::new(), |name| format!(", for the sensor {name}"));
+    format!("{}{sensor}: {}", topic.filter, if reads.is_empty() { "the fields it knows" } else { &reads })
+}
+
+fn change_mqtt(store: &mut Store, change: Mqtt) -> Done {
+    match change {
+        Mqtt::Broker { host, port, user } => {
+            if host.is_empty() || host.chars().any(|c| c.is_control() || c.is_whitespace() || c == '/') {
+                return Err("the host is a name or an address, without `mqtt://`".into());
+            }
+            let login = user.map(|user| Ok::<_, Box<dyn Error>>((user, password()?))).transpose()?;
+            store.set_broker(Some(&Broker { host, port, login }))?;
+        }
+        Mqtt::Forget => store.set_broker(None)?,
+        Mqtt::Remove { number } => found(store.remove_topic(number)?, "topic", number)?,
+        Mqtt::Add { topic, read, sensor } => {
+            if !messages::is_filter(&topic) {
+                return Err("this isn't a topic. `+` stands for one level, and `#`, at the end, for all that follow".into());
+            }
+            if (1..read.len()).any(|n| read[..n].iter().any(|before| before.measure == read[n].measure)) {
+                return Err("a sensor measures each thing once".into());
+            }
+            let sensor = sensor.as_deref().map(valid_name).transpose()?;
+            store.add_topic(&topic, sensor, &read)?;
+        }
+    }
+    show_mqtt(store)
+}
+
+/// From the terminal without showing it, or from a pipe.
+fn password() -> std::io::Result<String> {
+    if std::io::stdin().is_terminal() {
+        return rpassword::prompt_password("Password: ");
+    }
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+/// `rain=rain_mm:in`: a measure, the field that holds it, and its unit. The last two can be left out.
+fn to_read(text: &str) -> Result<Read, String> {
+    let (name, rest) = text.split_once('=').map_or((text, None), |(name, rest)| (name, Some(rest)));
+    // A field's name can hold a colon, so only a unit counts as one.
+    let unit_of = |text: &str| text.rsplit_once(':').and_then(|(before, unit)| Some((before.to_owned(), Unit::named(unit)?)));
+    let (name, field, unit) = match rest {
+        None => unit_of(name).map_or((name.to_owned(), None, None), |(name, unit)| (name, None, Some(unit))),
+        Some(rest) => {
+            let (field, unit) = unit_of(rest).map_or((rest.to_owned(), None), |(field, unit)| (field, Some(unit)));
+            (name.to_owned(), Some(field).filter(|field| !field.is_empty()), unit)
+        }
+    };
+    let measure = measure(&name)?;
+    let unit = unit.unwrap_or(Unit::usual(measure));
+    if !unit.fits(measure) {
+        let units: Vec<&str> = Unit::ALL.into_iter().filter(|unit| unit.fits(measure)).map(Unit::name).collect();
+        return Err(format!("{name} comes in {}", units.join(", or ")));
+    }
+    Ok(Read { measure, field, unit })
 }
 
 fn list_apps(store: &Store) -> Done {
@@ -304,9 +437,12 @@ fn list_sensors(store: &Store) -> Done {
         println!("No sensor has reported yet.");
     }
     for sensor in sensors {
-        let from = sensor.source.replacen('/', " ", 1);
+        let from = match sensor.source.strip_prefix(BROKER).and_then(|part| part.split_once('/')) {
+            Some((_, topic)) => format!("MQTT, {topic}"),
+            None => format!("device {}", sensor.source.replacen('/', " ", 1).trim()),
+        };
         let shared = if sensor.shared { "shared" } else { "not shared" };
-        println!("{:>4}  {}, {shared}, from device {}", sensor.number, sensor.name, from.trim());
+        println!("{:>4}  {}, {shared}, from {from}", sensor.number, sensor.name);
         if sensor.battery.as_deref() == Some("low") {
             println!("      The battery is low.");
         }

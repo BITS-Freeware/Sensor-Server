@@ -7,10 +7,11 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 | [src/main.rs](../src/main.rs) | The commands that an owner types |
 | [src/network.rs](../src/network.rs) | TLS, HTTP, and who may connect |
 | [src/api.rs](../src/api.rs) | The answer to each request, apart from the network |
-| [src/store.rs](../src/store.rs) | The database |
+| [src/store.rs](../src/store.rs), [src/store/](../src/store/) | The database |
 | [src/devices.rs](../src/devices.rs), [src/ecowitt.rs](../src/ecowitt.rs) | What devices send in, as [protocol/devices.md](../protocol/devices.md) says |
+| [src/mqtt.rs](../src/mqtt.rs), [src/messages.rs](../src/messages.rs) | The connection to an MQTT broker, and what its messages say, as [protocol/mqtt.md](../protocol/mqtt.md) says |
 | [src/days.rs](../src/days.rs), [src/when.rs](../src/when.rs) | A day's figures, and when a day begins |
-| [src/measure.rs](../src/measure.rs) | What can be measured, its limits, and corrections |
+| [src/measure.rs](../src/measure.rs), [src/units.rs](../src/units.rs) | What can be measured, its limits, corrections, and the units that devices use |
 | [src/code.rs](../src/code.rs), [src/home.rs](../src/home.rs), [src/announce.rs](../src/announce.rs) | Pairing codes, who is at home, and Bonjour |
 
 ## Choices
@@ -24,6 +25,10 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 **Devices have a door of their own.** Most sensors for the home can't encrypt, so they send to a second port, 7119, that takes readings and gives nothing back. It is open only while the owner has a device in the list, and no setting opens it to the internet.
 
 **The gateway calls the server, and not the other way around**, because Ecowitt's upload has kept its fields for years, while the pages that a gateway serves change with its firmware.
+
+**The server listens to a broker, and isn't one**, because whoever has sensors on MQTT has a broker already. The connection itself is the work of the library rumqttc, and is made to addresses at home only.
+
+**Home Assistant comes through the broker too.** Its own web interface would need a key that can switch everything in the house, and this server only reads.
 
 **A device's report is kept whole or not at all**, in one change to the database, so a gateway with 20 sensors writes to the disk once.
 
@@ -47,7 +52,6 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 
 ## Not Done Yet
 
-- It reads Ecowitt's upload, and any device that sends the [documented report](../protocol/devices.md). MQTT and Home Assistant come next.
-- No real gateway has sent to it yet.
+- No real gateway has sent to it yet. MQTT was tried with a real broker, Mosquitto, and with messages written from the documentation of Zigbee2MQTT, rtl_433, and Home Assistant.
 - There is no package, and no service for systemd or launchd.
 - It has run on Linux only.

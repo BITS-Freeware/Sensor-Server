@@ -1,0 +1,181 @@
+{
+  "about": "Messages from an MQTT broker, one after another to a new server that listens to `topics`. In `read`, a measure stands in a `field`, or is the whole message, in a `unit`. A message with `kept` is one that the broker held from before. After each message, `sensors` holds every reading so far, by the sensor's first name.",
+  "conversations": [
+    {
+      "name": "Zigbee2MQTT",
+      "topics": [{ "topic": "zigbee2mqtt/#" }],
+      "steps": [
+        {
+          "name": "a thermometer, named by its topic",
+          "now": "2027-04-10T09:00:00.000Z",
+          "topic": "zigbee2mqtt/greenhouse/shelf",
+          "message": { "battery": 100, "humidity": 44.72, "linkquality": 120, "temperature": 27.34 },
+          "sensors": {
+            "greenhouse/shelf": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 27340, "humidity_ppm": 447200 }]
+          }
+        },
+        {
+          "name": "a message from before says nothing about now",
+          "now": "2027-04-10T09:01:00.000Z",
+          "topic": "zigbee2mqtt/greenhouse/shelf",
+          "message": { "humidity": 50, "temperature": 20 },
+          "kept": true,
+          "sensors": {
+            "greenhouse/shelf": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 27340, "humidity_ppm": 447200 }]
+          }
+        },
+        {
+          "name": "a probe that measures the soil and not the air is in the ground",
+          "now": "2027-04-10T09:02:00.000Z",
+          "topic": "zigbee2mqtt/bed",
+          "message": { "soil_moisture": 31, "temperature": 9.8 },
+          "sensors": {
+            "greenhouse/shelf": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 27340, "humidity_ppm": 447200 }],
+            "bed": [{ "at": "2027-04-10T09:02:00.000Z", "soil_temperature_mdegc": 9800, "soil_moisture_ppm": 310000 }]
+          }
+        },
+        {
+          "name": "a button, a value that nobody measured, and a list are no readings",
+          "now": "2027-04-10T09:03:00.000Z",
+          "topic": "zigbee2mqtt/button",
+          "message": { "action": "single", "temperature": null, "humidity": [] },
+          "sensors": {
+            "greenhouse/shelf": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 27340, "humidity_ppm": 447200 }],
+            "bed": [{ "at": "2027-04-10T09:02:00.000Z", "soil_temperature_mdegc": 9800, "soil_moisture_ppm": 310000 }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Home Assistant, with a topic for each value",
+      "topics": [
+        { "topic": "home/sensor/terrace_temperature/state", "sensor": "Terrace", "read": [{ "measure": "air_temperature", "unit": "f" }] },
+        { "topic": "home/sensor/terrace_humidity/state", "sensor": "Terrace", "read": [{ "measure": "humidity", "unit": "%" }] }
+      ],
+      "steps": [
+        {
+          "name": "a number with more decimals than anyone measured",
+          "now": "2027-04-10T09:00:00.000Z",
+          "topic": "home/sensor/terrace_temperature/state",
+          "text": "68.00000000000001",
+          "sensors": { "Terrace": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 20000 }] }
+        },
+        {
+          "name": "the other value belongs to the same sensor",
+          "now": "2027-04-10T09:00:01.000Z",
+          "topic": "home/sensor/terrace_humidity/state",
+          "text": "48",
+          "sensors": {
+            "Terrace": [
+              { "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 20000 },
+              { "at": "2027-04-10T09:00:01.000Z", "humidity_ppm": 480000 }
+            ]
+          }
+        },
+        {
+          "name": "a word is no reading",
+          "now": "2027-04-10T09:02:00.000Z",
+          "topic": "home/sensor/terrace_humidity/state",
+          "text": "unavailable",
+          "sensors": {
+            "Terrace": [
+              { "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 20000 },
+              { "at": "2027-04-10T09:00:01.000Z", "humidity_ppm": 480000 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "rtl_433, whose rain is a running total",
+      "topics": [{ "topic": "rtl_433/+/+" }],
+      "steps": [
+        {
+          "name": "the first message only starts the count",
+          "now": "2027-04-10T09:00:00.000Z",
+          "topic": "rtl_433/Example-Gauge/7",
+          "message": { "model": "Example-Gauge", "id": 7, "battery_ok": 1, "rain_mm": 120.2 },
+          "sensors": { "Example-Gauge/7": [] }
+        },
+        {
+          "name": "what fell since",
+          "now": "2027-04-10T09:01:00.000Z",
+          "topic": "rtl_433/Example-Gauge/7",
+          "message": { "model": "Example-Gauge", "id": 7, "battery_ok": 1, "rain_mm": 120.5 },
+          "sensors": { "Example-Gauge/7": [{ "at": "2027-04-10T09:01:00.000Z", "rain_um": 300 }] }
+        },
+        {
+          "name": "a gauge with a new battery starts over",
+          "now": "2027-04-10T09:02:00.000Z",
+          "topic": "rtl_433/Example-Gauge/7",
+          "message": { "model": "Example-Gauge", "id": 7, "battery_ok": 0, "rain_mm": 0.2 },
+          "sensors": {
+            "Example-Gauge/7": [{ "at": "2027-04-10T09:01:00.000Z", "rain_um": 300 }, { "at": "2027-04-10T09:02:00.000Z", "rain_um": 200 }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A report as devices.md describes it",
+      "topics": [{ "topic": "garden/+" }],
+      "steps": [
+        {
+          "name": "counts even if the broker kept it, because it holds its time",
+          "now": "2027-04-10T09:00:00.000Z",
+          "topic": "garden/board",
+          "message": { "at": "2027-04-10T08:00:00.000Z", "soil_moisture_ppm": 310000 },
+          "kept": true,
+          "sensors": { "board": [{ "at": "2027-04-10T08:00:00.000Z", "soil_moisture_ppm": 310000 }] }
+        },
+        {
+          "name": "and doesn't without one",
+          "now": "2027-04-10T09:01:00.000Z",
+          "topic": "garden/board",
+          "message": { "soil_moisture_ppm": 320000 },
+          "kept": true,
+          "sensors": { "board": [{ "at": "2027-04-10T08:00:00.000Z", "soil_moisture_ppm": 310000 }] }
+        },
+        {
+          "name": "a board with more than one sensor",
+          "now": "2027-04-10T09:02:00.000Z",
+          "topic": "garden/board",
+          "message": { "sensor": "bed 2", "soil_moisture_ppm": 275000 },
+          "sensors": {
+            "board": [{ "at": "2027-04-10T08:00:00.000Z", "soil_moisture_ppm": 310000 }],
+            "bed 2": [{ "at": "2027-04-10T09:02:00.000Z", "soil_moisture_ppm": 275000 }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "One message with two sensors, and a topic that is chosen twice",
+      "topics": [
+        { "topic": "board/#", "sensor": "Left", "read": [{ "measure": "soil_moisture", "field": "probes.left", "unit": "%" }] },
+        { "topic": "board/state", "sensor": "Right", "read": [{ "measure": "soil_moisture", "field": "probes.right", "unit": "%" }] },
+        { "topic": "board/state", "sensor": "Right", "read": [{ "measure": "soil_moisture", "field": "probes.left", "unit": "%" }] }
+      ],
+      "steps": [
+        {
+          "name": "each sensor gets its own value, and the first choice counts",
+          "now": "2027-04-10T09:00:00.000Z",
+          "topic": "board/state",
+          "message": { "probes": { "left": 30, "right": "40.5" } },
+          "sensors": {
+            "Left": [{ "at": "2027-04-10T09:00:00.000Z", "soil_moisture_ppm": 300000 }],
+            "Right": [{ "at": "2027-04-10T09:00:00.000Z", "soil_moisture_ppm": 405000 }]
+          }
+        },
+        {
+          "name": "a topic that nobody chose",
+          "now": "2027-04-10T09:01:00.000Z",
+          "topic": "other/state",
+          "message": { "probes": { "left": 50, "right": 50 } },
+          "sensors": {
+            "Left": [{ "at": "2027-04-10T09:00:00.000Z", "soil_moisture_ppm": 300000 }],
+            "Right": [{ "at": "2027-04-10T09:00:00.000Z", "soil_moisture_ppm": 405000 }]
+          }
+        }
+      ]
+    }
+  ]
+}

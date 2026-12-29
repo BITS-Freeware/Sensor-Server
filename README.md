@@ -2,7 +2,7 @@
 
 A small server for macOS and Linux that collects readings from the sensors in and around a home, keeps them, and hands them to apps on the same network.
 
-**Status:** being built. The server takes readings from Ecowitt gateways and from any device that can send to a web address, and gives them to paired apps as the draft [protocol](protocol/protocol.md) says. It hasn't met a real gateway yet. MQTT and Home Assistant come next. The name isn't final.
+**Status:** being built. The server takes readings from Ecowitt gateways, from an MQTT broker such as the one that Zigbee2MQTT or Home Assistant uses, and from any device that can send to a web address. It gives them to paired apps as the draft [protocol](protocol/protocol.md) says. It hasn't met a real gateway yet. The name isn't final.
 
 ## What It Does
 
@@ -30,6 +30,7 @@ In another terminal:
 | Command | Does |
 | --- | --- |
 | `sensor-server devices add "Balcony"` | Makes an address for a gateway or a board to [send its readings to](protocol/devices.md) |
+| `sensor-server mqtt broker localhost` | Listens to an [MQTT broker](protocol/mqtt.md), once `mqtt add` names a topic |
 | `sensor-server sensors` | Lists the sensors that have reported, with their latest readings |
 | `sensor-server sensors share 1` | Lets apps read sensor 1 |
 | `sensor-server pair` | Shows a code that lets one app in |

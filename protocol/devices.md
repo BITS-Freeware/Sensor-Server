@@ -1,6 +1,6 @@
 # Sending Readings In
 
-This page is for whoever connects a sensor to the server. How an app reads from the server is on [another page](protocol.md).
+This page is for whoever connects a sensor to the server. How an app reads from the server is on [another page](protocol.md), and so is how the server listens to an [MQTT broker](mqtt.md).
 
 The owner makes an address for each device with `sensor-server devices add`. A device can be a gateway with many sensors or a single board. It sends what it measured to that address, as often as it likes. Once a minute is plenty for a garden.
 

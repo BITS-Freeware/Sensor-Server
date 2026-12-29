@@ -7,7 +7,9 @@ use std::net::Ipv6Addr;
 use rusqlite::Connection;
 use sensor_server::api::{Answer, Request, answer, day};
 use sensor_server::measure::{Correction, Measure};
-use sensor_server::store::{Kept, LATE_AT_MOST, Reading, Store};
+use sensor_server::messages::{self, Read, Topic};
+use sensor_server::store::{Broker, Kept, LATE_AT_MOST, Reading, Speaker, Store};
+use sensor_server::units::Unit;
 use sensor_server::when::{self, Millis};
 use sensor_server::{code, devices, home};
 use serde_json::{Value, json};
@@ -291,15 +293,19 @@ fn devices_send_readings_in() {
             if let Some(answer) = step.get("answer") {
                 assert_eq!(given.message.as_ref(), Some(answer), "{name}");
             }
-            let mut kept = serde_json::Map::new();
-            for sensor in store.sensors().unwrap() {
-                assert!(!sensor.shared, "{name}");
-                let readings = store.readings(sensor.number, 0, i64::MAX, 100).unwrap();
-                kept.insert(sensor.name, readings.iter().map(to_json).collect());
-            }
-            assert_eq!(Value::Object(kept), step["sensors"], "{name}");
+            assert_eq!(all_readings(&store), step["sensors"], "{name}");
         }
     }
+}
+
+/// Every sensor by its name. None is shared before its owner says so.
+fn all_readings(store: &Store) -> Value {
+    let sensors = store.sensors().unwrap().into_iter().map(|sensor| {
+        assert!(!sensor.shared, "{}", sensor.name);
+        let readings = store.readings(sensor.number, 0, i64::MAX, 100).unwrap();
+        (sensor.name, readings.iter().map(to_json).collect())
+    });
+    Value::Object(sensors.collect())
 }
 
 fn to_json(reading: &Reading) -> Value {
@@ -368,4 +374,77 @@ fn a_new_device_carries_on_as_the_old_sensor() {
     assert_eq!(store.sensor("1/b", "b", &[]).unwrap(), old);
     assert!(store.delete_sensor(old).unwrap());
     assert!(store.sensors().unwrap().is_empty() && store.readings(old, 0, 9000, 9).unwrap().is_empty());
+}
+
+#[test]
+fn a_broker_passes_readings_on() {
+    for conversation in list(&load("mqtt")["conversations"]) {
+        let mut store = Store::in_memory().unwrap();
+        for topic in list(&conversation["topics"]) {
+            let reads = topic.get("read").map(|reads| list(reads).clone()).unwrap_or_default();
+            let reads: Vec<Read> = reads
+                .iter()
+                .map(|read| Read {
+                    measure: Measure::named(text(&read["measure"])).unwrap(),
+                    field: read.get("field").map(|field| text(field).to_owned()),
+                    unit: Unit::named(text(&read["unit"])).unwrap(),
+                })
+                .collect();
+            store.add_topic(text(&topic["topic"]), topic.get("sensor").map(text), &reads).unwrap();
+        }
+        let topics = store.topics().unwrap();
+        for step in list(&conversation["steps"]) {
+            let name = format!("{}: {}", conversation["name"], step["name"]);
+            let message = step.get("text").map_or_else(|| step["message"].to_string(), |message| text(message).to_owned());
+            let kept = step.get("kept").is_some_and(|kept| kept == true);
+            let now = at(&step["now"]);
+            let heard = messages::read(&topics, text(&step["topic"]), message.as_bytes(), kept, now);
+            store.hear(Speaker::Broker, &heard, now).unwrap();
+            assert_eq!(all_readings(&store), step["sensors"], "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_broker_and_its_topics_are_remembered() {
+    let mut store = Store::in_memory().unwrap();
+    assert!(store.broker().unwrap().is_none());
+    let login = Some(("alice".to_owned(), "example".to_owned()));
+    store.set_broker(Some(&Broker { host: "localhost".into(), port: 1884, login })).unwrap();
+    assert_eq!(store.broker().unwrap().unwrap().login.unwrap().0, "alice");
+    store.set_broker(Some(&Broker { host: "localhost".into(), port: 1883, login: None })).unwrap();
+    assert!(store.broker().unwrap().unwrap().login.is_none(), "another broker never gets the last one's password");
+    let read = Read { measure: Measure::Rain, field: Some("rain".into()), unit: Unit::Inches };
+    let number = store.add_topic("a/#", Some("Gauge"), std::slice::from_ref(&read)).unwrap();
+    assert_eq!(store.topics().unwrap(), [Topic { number, filter: "a/#".into(), sensor: Some("Gauge".into()), reads: vec![read] }]);
+    assert!(store.remove_topic(number).unwrap() && !store.remove_topic(number).unwrap());
+    store.set_broker(None).unwrap();
+    assert!(store.broker().unwrap().is_none() && store.topics().unwrap().is_empty());
+}
+
+#[test]
+fn a_file_from_the_first_version_is_brought_along() {
+    let (mut store, folder) = server();
+    let id = store.id().unwrap();
+    drop(store);
+    let path = folder.path().join("sensors.db");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch("DROP TABLE topic_reads; DROP TABLE topics; PRAGMA user_version = 1").unwrap();
+    drop(old);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.id().unwrap(), id);
+    assert!(store.add_topic("a", None, &[]).is_ok());
+}
+
+#[test]
+fn a_broker_adds_at_most_256_sensors() {
+    let mut store = Store::in_memory().unwrap();
+    store.add_topic("#", None, &[]).unwrap();
+    let topics = store.topics().unwrap();
+    let mut hear = |n: i64| {
+        let heard = messages::read(&topics, &format!("a/{n}"), br#"{"humidity":40}"#, false, 1000 + n);
+        store.hear(Speaker::Broker, &heard, 1000 + n).unwrap()
+    };
+    assert_eq!((0..260).map(&mut hear).sum::<usize>(), 256);
+    assert_eq!(hear(0), 1, "one that is there already goes on");
 }
