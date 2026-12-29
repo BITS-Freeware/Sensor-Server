@@ -32,14 +32,25 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 echo "$kept" | grep -q '"kept":1' || fail "a device's reading isn't kept"
 
-# The fourth column is the network interface, and 1 is the Mac itself, where an announcement helps nobody.
-found=$(mktemp)
-dns-sd -B _home-sensors._tcp >"$found" &
+# What leaves for the network, as an app's question brings it out. dns-sd on the same Mac can't show that: it hears the
+# server through the Mac's own interface, number 1 in its fourth column.
+interface=$(route -n get default | awk '$1 == "interface:" { print $2 }')
+seen=$(mktemp)
+# shellcheck disable=SC2016 # the inner shell fills these in
+sudo sh -c 'tcpdump -l -n -vv -i "$1" udp port 5353 & sleep 14; kill $!' sh "$interface" >"$seen" &
+watcher=$!
+sleep 2
+dns-sd -B _home-sensors._tcp &
 browser=$!
 sleep 10
 kill $browser
-cat "$found"
-awk '$2 == "Add" && $4 != 1 { seen = 1 } END { exit !seen }' "$found" || fail "the network doesn't see the announcement"
+wait $watcher || true
+grep -q 'SRV home-sensors-[0-9a-f]*\.local\.:7118' "$seen" || {
+    ifconfig "$interface"
+    tail -n 60 "$seen"
+    sudo log show --last 3m --style compact --predicate 'eventMessage CONTAINS[c] "local network"' | tail -n 20
+    fail "no announcement leaves for the network on $interface"
+}
 
 sudo pkill -KILL -x sensor-server
 sleep 2
