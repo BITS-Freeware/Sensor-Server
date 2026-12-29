@@ -64,7 +64,7 @@ Gateways and weather stations by Ecowitt, and those that others sell with the sa
 | Probe 1 to 8 | `tf_ch1` | Soil temperature |
 | Soil Probe 1 to 16 | `soil_ec_temp1`, `soil_ec_hum1` | Soil temperature and soil moisture |
 
-- **Rain comes as running totals**, and the server works out what fell since the last report. The first report only starts the count. If the server missed the end of a day, it counts at most what fell today, because nobody can say when the rest fell.
+- **Rain comes as running totals**, and the server works out what fell since the last report. The first report only starts the count. If the server missed the end of a day, it counts at most what fell today, because nobody can say when the rest fell. A total that can't be right is passed over, and the count goes on from the last good one.
 - **Light comes as watts per square meter.** The station measures lux and divides by 126.7, and the server multiplies it back.
 - **Batteries** are read only where the station says yes or no (`wh65batt`, `wh26batt`, `wh25batt`, and `batt1` to `batt8`). The others report a voltage, and we haven't found which voltage is low.
 - **The time is the server's**, because some models don't send theirs.

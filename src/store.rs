@@ -170,6 +170,12 @@ pub struct RainCounters {
 }
 
 impl RainCounters {
+    /// The counters without a yearly one that can't be right, or `None` if the daily one can't be.
+    fn believable(self) -> Option<RainCounters> {
+        let fits = |total: &i64| Measure::Rain.allows(*total);
+        fits(&self.day_um).then_some(RainCounters { day_um: self.day_um, year_um: self.year_um.filter(fits) })
+    }
+
     /// What fell since the counters stood at `last`. A counter that went down has started over.
     ///
     /// If the server missed the turn of a day, some of what fell belongs to a day before, and nobody can say how much. So
@@ -177,6 +183,7 @@ impl RainCounters {
     fn since(self, last: RainCounters) -> i64 {
         match (self.year_um, last.year_um) {
             (Some(year), Some(before)) if year >= before => (year - before).min(self.day_um),
+            (Some(year), Some(_)) if year == self.day_um => year, // the first day of a new year
             _ if self.day_um >= last.day_um => self.day_um - last.day_um,
             _ => self.day_um,
         }
@@ -429,8 +436,8 @@ impl Store {
             let source = format!("{}/{}", device.number, heard.part);
             let Some(number) = sensor_of(&change, device, &source, heard, &measures)? else { continue };
             let mut reading = heard.reading.clone();
-            if let Some(counters) = heard.rain {
-                reading.values.extend(count_rain(&change, number, counters)?.map(|fell| (Measure::Rain, fell)));
+            if let Some(counters) = heard.rain.and_then(RainCounters::believable) {
+                reading.values.extend(count_rain(&change, number, reading.at, counters, now)?.map(|fell| (Measure::Rain, fell)));
             }
             if let Some(low) = heard.battery_low {
                 change.execute("UPDATE sensors SET battery = ?2 WHERE number = ?1", params![number, battery(low)])?;
@@ -556,32 +563,44 @@ fn correction(db: &Connection, number: i64, measure: Measure) -> Result<Correcti
 }
 
 /// What fell since the sensor's last report, which it gives as running totals. The first report only starts the count.
-fn count_rain(db: &Connection, number: i64, counters: RainCounters) -> Result<Option<i64>> {
+/// The count moves on only if `record` will keep what fell, so that the next report still holds what this one lost.
+fn count_rain(db: &Connection, number: i64, at: Millis, counters: RainCounters, now: Millis) -> Result<Option<i64>> {
     let sql = "SELECT day_um, year_um FROM rain_counters WHERE sensor = ?1";
     let last = db.query_row(sql, [number], |row| Ok(RainCounters { day_um: row.get(0)?, year_um: row.get(1)? })).optional()?;
+    let fell = last.map(|last| counters.since(last));
+    if !is_timely(at, now) || corrected(db, number, Measure::Rain, fell.unwrap_or(0))?.is_none() {
+        return Ok(None);
+    }
     let sql = "INSERT OR REPLACE INTO rain_counters VALUES (?1, ?2, ?3)";
     db.execute(sql, params![number, counters.day_um, counters.year_um])?;
-    Ok(last.map(|last| counters.since(last)))
+    Ok(fell)
 }
 
 fn battery(low: bool) -> &'static str {
     if low { "low" } else { "ok" }
 }
 
+/// Whether a reading's own time can be right.
+fn is_timely(at: Millis, now: Millis) -> bool {
+    at <= now + AHEAD_AT_MOST && at > now - LATE_AT_MOST
+}
+
+/// The value to keep for a measured one, or `None` if the sensor is broken.
+fn corrected(db: &Connection, number: i64, measure: Measure, value: i64) -> Result<Option<i64>> {
+    if !measure.allows(value) {
+        return Ok(None);
+    }
+    Ok(Some(correction(db, number, measure)?.apply(measure, value)).filter(|&value| measure.allows(value)))
+}
+
 /// Keep one reading. `Store::record` says how.
 fn record(db: &Connection, number: i64, reading: &Reading, now: Millis) -> Result<Kept> {
-    if reading.at > now + AHEAD_AT_MOST || reading.at <= now - LATE_AT_MOST {
+    if !is_timely(reading.at, now) {
         return Ok(Kept::WrongTime);
     }
     let mut values = Vec::new();
     for &(measure, value) in &reading.values {
-        let (least, greatest) = measure.limits();
-        if (least..=greatest).contains(&value) {
-            let value = correction(db, number, measure)?.apply(measure, value);
-            if (least..=greatest).contains(&value) {
-                values.push((measure, value));
-            }
-        }
+        values.extend(corrected(db, number, measure, value)?.map(|value| (measure, value)));
     }
     if values.is_empty() {
         return Ok(Kept::Nothing);
@@ -614,11 +633,34 @@ mod tests {
             ("a new day, with rain", at(500, Some(9000)), at(200, Some(9200)), 200),
             ("days were missed, and only today's rain is known to be today's", at(500, Some(9000)), at(700, Some(12_000)), 700),
             ("a new year", at(500, Some(9000)), at(100, Some(100)), 100),
+            ("a new year that the server missed, with more rain than the last day", at(500, Some(9000)), at(700, Some(700)), 700),
             ("no yearly counter", at(500, None), at(800, None), 300),
             ("no yearly counter, and a new day", at(500, None), at(200, None), 200),
             ("the owner set the yearly total by hand", at(500, Some(9000)), at(500, Some(400_000)), 500),
         ] {
             assert_eq!(now.since(last), fell, "{name}");
         }
+    }
+
+    #[test]
+    fn a_refused_amount_of_rain_is_not_forgotten() {
+        let mut store = Store::in_memory().unwrap();
+        store.add_device("Balcony").unwrap();
+        let device = store.devices().unwrap().remove(0);
+        let hear = |store: &mut Store, at, day_um| {
+            let reading = Reading { at, values: Vec::new() };
+            let rain = Some(RainCounters { day_um, year_um: None });
+            let heard = Heard { part: "rain".into(), name: "Rain".into(), reading, rain, battery_low: None };
+            store.hear(&device, &[heard], 1000).unwrap()
+        };
+        assert_eq!(hear(&mut store, 1000, 100), 0);
+        store.correct(1, Measure::Rain, Correction { scale_ppm: 1_000_000_000, offset: 0 }).unwrap();
+        assert_eq!(hear(&mut store, 1001, 200_100), 0, "200 m of rain once it is corrected");
+        store.correct(1, Measure::Rain, Correction::NONE).unwrap();
+        assert_eq!(hear(&mut store, 1002, 200_200), 1);
+        assert_eq!(hear(&mut store, 1000 + 2 * AHEAD_AT_MOST, 200_300), 0, "a wrong clock");
+        assert_eq!(hear(&mut store, 1003, 200_400), 1);
+        let kept: Vec<i64> = store.readings(1, 0, 9000, 9).unwrap().iter().map(|reading| reading.values[0].1).collect();
+        assert_eq!(kept, [200_100, 200]);
     }
 }

@@ -69,7 +69,7 @@ pub fn read(body: &[u8], now: Millis) -> Option<Vec<Heard>> {
         }
     }
     for (part, name, day, year) in GAUGES {
-        let total = |field| form.get(field).and_then(|text| value(Measure::Rain, text)).filter(|&total| total >= 0);
+        let total = |field| form.get(field).and_then(|text| value(Measure::Rain, text));
         let rain = total(day).map(|day_um| RainCounters { day_um, year_um: total(year) });
         add(part.into(), name.into(), &[], rain, &[]);
     }
