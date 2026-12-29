@@ -602,6 +602,25 @@
           }
         },
         {
+          "name": "a name with a control character",
+          "method": "POST",
+          "path": "/v1/pair",
+          "now": "2027-04-11T12:00:00.000Z",
+          "secret": "7KQ2M9XA",
+          "body": {
+            "format": "pair",
+            "version": "0.1",
+            "secret": "7KQ2M9XA",
+            "client": "Phone\u001b[2J"
+          },
+          "status": 400,
+          "answer": {
+            "format": "error",
+            "version": "0.1",
+            "code": "bad_request"
+          }
+        },
+        {
           "name": "a bad request costs no guess, and one second before five minutes the code works",
           "method": "POST",
           "path": "/v1/pair",

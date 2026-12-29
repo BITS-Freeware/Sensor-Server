@@ -59,11 +59,11 @@
   ],
   "links": [
     {
-      "link": "home-sensors://pair?code=CZB36-8P2YQ-Q77M2-17KQ2-M9XAE&at=192.168.1.20:7117&at=%5Bfd12:3456::1%5D:7117",
+      "link": "home-sensors://pair?code=CZB36-8P2YQ-Q77M2-17KQ2-M9XAE&at=192.168.1.20:7118&at=%5Bfd12:3456::1%5D:7118",
       "code": "CZB36-8P2YQ-Q77M2-17KQ2-M9XAE",
       "addresses": [
-        "192.168.1.20:7117",
-        "[fd12:3456::1]:7117"
+        "192.168.1.20:7118",
+        "[fd12:3456::1]:7118"
       ]
     },
     {
@@ -72,10 +72,10 @@
       "addresses": []
     },
     {
-      "link": "home-sensors://pair?later=1&code=CZB36-8P2YQ-Q77M2-17KQ2-M9XAE&at=sensors.local:7117",
+      "link": "home-sensors://pair?later=1&code=CZB36-8P2YQ-Q77M2-17KQ2-M9XAE&at=sensors.local:7118",
       "code": "CZB36-8P2YQ-Q77M2-17KQ2-M9XAE",
       "addresses": [
-        "sensors.local:7117"
+        "sensors.local:7118"
       ]
     }
   ]

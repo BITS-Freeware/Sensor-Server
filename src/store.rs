@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Everything the server keeps, in one SQLite file: its identity, its sensors, their readings, and the paired apps.
+//!
+//! The commands an owner types open the same file as the running server, so each change is one transaction.
+
+use std::fs;
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::Path;
+use std::time::Duration;
+
+use aws_lc_rs::constant_time::verify_slices_are_equal;
+use aws_lc_rs::digest;
+use rusqlite::types::Value as Sql;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params, params_from_iter};
+
+use crate::code;
+use crate::measure::{Correction, Measure};
+use crate::when::Millis;
+
+/// How long a pairing code lasts, and how many wrong guesses end it.
+pub const CODE_LIFE: Millis = 300_000;
+pub const CODE_GUESSES: i64 = 5;
+
+/// The most sensors that a server shares.
+pub const MOST_SHARED: usize = 256;
+
+/// A reading this far ahead of the clock comes from a device whose own clock is wrong.
+const AHEAD_AT_MOST: Millis = 24 * 3_600_000;
+
+/// A late reading is filed under its own time only if it is younger than this.
+pub const LATE_AT_MOST: Millis = 14 * 24 * 3_600_000;
+
+/// Each step brings the file from one version to the next. A step is never changed once it is released.
+const STEPS: [&str; 1] = ["
+    CREATE TABLE settings (name TEXT PRIMARY KEY, value ANY NOT NULL) STRICT, WITHOUT ROWID;
+    CREATE TABLE sensors (
+        number INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE,
+        source TEXT NOT NULL UNIQUE,  -- which device it is, in the words of what reads it
+        name TEXT NOT NULL,
+        shared INTEGER NOT NULL DEFAULT 0,
+        battery TEXT CHECK (battery IN ('ok', 'low'))
+    ) STRICT;
+    CREATE TABLE sensor_measures (
+        sensor INTEGER NOT NULL REFERENCES sensors ON DELETE CASCADE,
+        measure TEXT NOT NULL,
+        scale_ppm INTEGER NOT NULL DEFAULT 1000000,
+        \"offset\" INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (sensor, measure)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE readings (
+        sensor INTEGER NOT NULL REFERENCES sensors ON DELETE CASCADE,
+        at INTEGER NOT NULL,
+        air_temperature_mdegc INTEGER,
+        soil_temperature_mdegc INTEGER,
+        humidity_ppm INTEGER,
+        soil_moisture_ppm INTEGER,
+        light_lx INTEGER,
+        rain_um INTEGER,
+        wind_gust_mm_per_s INTEGER,
+        PRIMARY KEY (sensor, at)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE apps (
+        number INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        token_sha256 BLOB NOT NULL UNIQUE,
+        paired_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE pairing (
+        only INTEGER PRIMARY KEY CHECK (only = 1),
+        secret TEXT NOT NULL,
+        ends_at INTEGER NOT NULL,
+        guesses_left INTEGER NOT NULL
+    ) STRICT;
+"];
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug)]
+pub enum Error {
+    Sqlite(rusqlite::Error),
+    File(io::Error),
+    /// A newer version of this program wrote the file.
+    Newer,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Sqlite(error) => write!(f, "the database: {error}"),
+            Error::File(error) => write!(f, "the database file: {error}"),
+            Error::Newer => write!(f, "a newer version of Sensor-Server wrote this database"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        Error::Sqlite(error)
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Error::File(error)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sensor {
+    pub number: i64,
+    pub id: String,
+    pub source: String,
+    pub name: String,
+    pub shared: bool,
+    pub battery: Option<String>,
+    pub measures: Vec<Measure>,
+}
+
+/// What one sensor measured at one instant, in the order of `Measure::ALL`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub at: Millis,
+    pub values: Vec<(Measure, i64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct App {
+    pub number: i64,
+    pub name: String,
+    pub paired_at: Millis,
+}
+
+/// What became of a reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    Yes,
+    /// Older than two weeks, or more than a day ahead of the clock.
+    WrongTime,
+    /// Every value was outside the limits of its measure.
+    Nothing,
+}
+
+pub struct Store {
+    db: Connection,
+}
+
+impl Store {
+    /// Open the file, and make it if it isn't there. Only this user may read it, because it holds the certificate's key.
+    pub fn open(path: &Path) -> Result<Store> {
+        if let Some(folder) = path.parent().filter(|folder| !folder.as_os_str().is_empty()) {
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+        }
+        // SQLite gives the files beside it the same permissions.
+        fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
+        let db = Connection::open(path)?;
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        Store::prepare(db)
+    }
+
+    /// A store that is gone with the program, for tests.
+    pub fn in_memory() -> Result<Store> {
+        Store::prepare(Connection::open_in_memory()?)
+    }
+
+    fn prepare(mut db: Connection) -> Result<Store> {
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.pragma_update(None, "secure_delete", true)?; // a deleted reading is gone from the file too
+        let change = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: i64 = change.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        for step in STEPS.get(version as usize..).ok_or(Error::Newer)? {
+            change.execute_batch(step)?;
+        }
+        change.pragma_update(None, "user_version", STEPS.len() as i64)?;
+        change.commit()?;
+        Ok(Store { db })
+    }
+
+    fn change(&mut self) -> Result<Transaction<'_>> {
+        Ok(self.db.transaction_with_behavior(TransactionBehavior::Immediate)?)
+    }
+
+    // ---- Settings ----
+
+    /// The server's identifier, made when it is first asked for.
+    pub fn id(&mut self) -> Result<String> {
+        self.made_once("id", code::new_uuid)
+    }
+
+    /// The name that the owner gave the server.
+    pub fn name(&self) -> Result<String> {
+        Ok(self.setting("name")?.unwrap_or_else(|| "Home Sensors".into()))
+    }
+
+    /// The port that the server listens on. IANA has the first one unassigned.
+    pub fn port(&self) -> Result<u16> {
+        Ok(self.setting("port")?.unwrap_or(7118))
+    }
+
+    /// Whether the owner lets addresses outside the home in.
+    pub fn outside(&self) -> Result<bool> {
+        Ok(self.setting("outside")?.unwrap_or(false))
+    }
+
+    /// Whether the server announces itself on the network.
+    pub fn announce(&self) -> Result<bool> {
+        Ok(self.setting("announce")?.unwrap_or(true))
+    }
+
+    pub fn setting<T: rusqlite::types::FromSql>(&self, name: &str) -> Result<Option<T>> {
+        let mut found = self.db.prepare_cached("SELECT value FROM settings WHERE name = ?1")?;
+        Ok(found.query_row([name], |row| row.get(0)).optional()?)
+    }
+
+    pub fn set(&mut self, name: &str, value: impl rusqlite::ToSql) -> Result<()> {
+        self.db.execute("INSERT INTO settings VALUES (?1, ?2) ON CONFLICT DO UPDATE SET value = excluded.value", params![name, value])?;
+        Ok(())
+    }
+
+    /// A setting that is made once and never changes, even if two programs make it at the same moment.
+    pub fn made_once<T: rusqlite::types::FromSql + rusqlite::ToSql>(&mut self, name: &str, make: impl FnOnce() -> T) -> Result<T> {
+        if self.setting::<T>(name)?.is_none() {
+            self.db.execute("INSERT INTO settings VALUES (?1, ?2) ON CONFLICT DO NOTHING", params![name, make()])?;
+        }
+        Ok(self.db.query_row("SELECT value FROM settings WHERE name = ?1", [name], |row| row.get(0))?)
+    }
+
+    // ---- Sensors ----
+
+    /// The number of the sensor that `source` names. A new one starts unshared, until the owner has looked at it.
+    pub fn sensor(&mut self, source: &str, name: &str, measures: &[Measure]) -> Result<i64> {
+        let change = self.change()?;
+        change.execute(
+            "INSERT INTO sensors (id, source, name) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+            params![code::new_uuid(), source, name],
+        )?;
+        let number = change.query_row("SELECT number FROM sensors WHERE source = ?1", [source], |row| row.get(0))?;
+        for measure in measures {
+            change.execute(
+                "INSERT INTO sensor_measures (sensor, measure) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+                params![number, measure.name()],
+            )?;
+        }
+        change.commit()?;
+        Ok(number)
+    }
+
+    pub fn sensors(&self) -> Result<Vec<Sensor>> {
+        let mut measures = self.db.prepare_cached("SELECT measure FROM sensor_measures WHERE sensor = ?1")?;
+        let mut rows = self.db.prepare_cached("SELECT number, id, source, name, shared, battery FROM sensors ORDER BY number")?;
+        let found = rows.query_map([], |row| {
+            Ok(Sensor {
+                number: row.get(0)?,
+                id: row.get(1)?,
+                source: row.get(2)?,
+                name: row.get(3)?,
+                shared: row.get(4)?,
+                battery: row.get(5)?,
+                measures: Vec::new(),
+            })
+        })?;
+        let mut out = Vec::new();
+        for sensor in found {
+            let mut sensor = sensor?;
+            let names = measures.query_map([sensor.number], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            sensor.measures = Measure::ALL.into_iter().filter(|m| names.iter().any(|name| name == m.name())).collect();
+            out.push(sensor);
+        }
+        Ok(out)
+    }
+
+    /// The number of a shared sensor, by its identifier.
+    pub fn shared_sensor(&self, id: &str) -> Result<Option<i64>> {
+        let mut found = self.db.prepare_cached("SELECT number FROM sensors WHERE id = ?1 AND shared")?;
+        Ok(found.query_row([id], |row| row.get(0)).optional()?)
+    }
+
+    /// Whether there was such a sensor.
+    pub fn rename_sensor(&mut self, number: i64, name: &str) -> Result<bool> {
+        Ok(self.db.execute("UPDATE sensors SET name = ?2 WHERE number = ?1", params![number, name])? > 0)
+    }
+
+    /// False if there is no such sensor, or if `MOST_SHARED` are shared already.
+    pub fn share_sensor(&mut self, number: i64, shared: bool) -> Result<bool> {
+        let changed = self.db.execute(
+            "UPDATE sensors SET shared = ?2 WHERE number = ?1
+             AND (shared OR NOT ?2 OR (SELECT count(*) FROM sensors WHERE shared) < ?3)",
+            params![number, shared, MOST_SHARED as i64],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// `None` for a device that doesn't say.
+    pub fn set_battery(&mut self, number: i64, low: Option<bool>) -> Result<()> {
+        let state = low.map(|low| if low { "low" } else { "ok" });
+        self.db.execute("UPDATE sensors SET battery = ?2 WHERE number = ?1", params![number, state])?;
+        Ok(())
+    }
+
+    /// Correct what the sensor measures from now on. Earlier readings stay as they are.
+    pub fn correct(&mut self, number: i64, measure: Measure, correction: Correction) -> Result<bool> {
+        let changed = self.db.execute(
+            "UPDATE sensor_measures SET scale_ppm = ?3, \"offset\" = ?4 WHERE sensor = ?1 AND measure = ?2",
+            params![number, measure.name(), correction.scale_ppm, correction.offset],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn correction(&self, number: i64, measure: Measure) -> Result<Correction> {
+        let mut found = self.db.prepare_cached("SELECT scale_ppm, \"offset\" FROM sensor_measures WHERE sensor = ?1 AND measure = ?2")?;
+        let found = found.query_row(params![number, measure.name()], |row| Ok(Correction { scale_ppm: row.get(0)?, offset: row.get(1)? }));
+        Ok(found.optional()?.unwrap_or(Correction::NONE))
+    }
+
+    // ---- Readings ----
+
+    /// Keep what a sensor measured. A value outside its limits comes from a broken sensor, and is dropped. A second
+    /// reading at one instant adds what the first one lacks, and replaces the rest.
+    pub fn record(&mut self, number: i64, reading: &Reading, now: Millis) -> Result<Kept> {
+        if reading.at > now + AHEAD_AT_MOST || reading.at <= now - LATE_AT_MOST {
+            return Ok(Kept::WrongTime);
+        }
+        let mut values = Vec::new();
+        for &(measure, value) in &reading.values {
+            let (least, greatest) = measure.limits();
+            if (least..=greatest).contains(&value) {
+                let value = self.correction(number, measure)?.apply(measure, value);
+                if (least..=greatest).contains(&value) {
+                    values.push((measure, value));
+                }
+            }
+        }
+        if values.is_empty() {
+            return Ok(Kept::Nothing);
+        }
+        let columns: String = values.iter().map(|(measure, _)| format!(", {}", measure.field())).collect();
+        let places: String = (3..3 + values.len()).map(|n| format!(", ?{n}")).collect();
+        let updates: Vec<String> = values.iter().map(|(m, _)| format!("{0} = excluded.{0}", m.field())).collect();
+        let sql =
+            format!("INSERT INTO readings (sensor, at{columns}) VALUES (?1, ?2{places}) ON CONFLICT DO UPDATE SET {}", updates.join(", "));
+        let given = [number, reading.at].into_iter().chain(values.iter().map(|&(_, value)| value));
+        self.db.prepare_cached(&sql)?.execute(params_from_iter(given.map(Sql::Integer)))?;
+        Ok(Kept::Yes)
+    }
+
+    /// A sensor's readings from `start` on and before `before`, in order, at most `most`.
+    pub fn readings(&self, number: i64, start: Millis, before: Millis, most: usize) -> Result<Vec<Reading>> {
+        self.some_readings("at >= ?2 AND at < ?3 ORDER BY at LIMIT ?4", params![number, start, before, most as i64])
+    }
+
+    /// The last reading up to `now`.
+    pub fn latest(&self, number: i64, now: Millis) -> Result<Option<Reading>> {
+        Ok(self.some_readings("at <= ?2 ORDER BY at DESC LIMIT 1", params![number, now])?.pop())
+    }
+
+    fn some_readings(&self, which: &str, given: &[&dyn rusqlite::ToSql]) -> Result<Vec<Reading>> {
+        let fields = Measure::ALL.map(Measure::field).join(", ");
+        let mut rows = self.db.prepare_cached(&format!("SELECT at, {fields} FROM readings WHERE sensor = ?1 AND {which}"))?;
+        let found = rows.query_map(given, |row| {
+            let mut values = Vec::new();
+            for (place, measure) in Measure::ALL.into_iter().enumerate() {
+                if let Some(value) = row.get(place + 1)? {
+                    values.push((measure, value));
+                }
+            }
+            Ok(Reading { at: row.get(0)?, values })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // ---- Pairing ----
+
+    /// Begin pairing. A new secret ends the last one.
+    pub fn show_secret(&mut self, secret: &str, now: Millis) -> Result<()> {
+        self.db.execute("INSERT OR REPLACE INTO pairing VALUES (1, ?1, ?2, ?3)", params![secret, now + CODE_LIFE, CODE_GUESSES])?;
+        Ok(())
+    }
+
+    /// Whether `secret` still lets an app in.
+    pub fn is_showing(&self, secret: &str, now: Millis) -> Result<bool> {
+        Ok(self.db.query_row("SELECT count(*) FROM pairing WHERE secret = ?1 AND ends_at > ?2", params![secret, now], |row| row.get(0))?)
+    }
+
+    /// The token of the app that `secret` lets in, or `None` if it lets nobody in. It works once.
+    pub fn pair(&mut self, secret: &str, app: &str, now: Millis) -> Result<Option<String>> {
+        let change = self.change()?;
+        let shown: Option<(String, Millis)> =
+            change.query_row("SELECT secret, ends_at FROM pairing", [], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+        let Some((right, ends_at)) = shown else { return Ok(None) };
+        if now >= ends_at {
+            return Ok(None);
+        }
+        if verify_slices_are_equal(right.as_bytes(), secret.as_bytes()).is_err() {
+            change.execute("UPDATE pairing SET guesses_left = guesses_left - 1", [])?;
+            change.execute("DELETE FROM pairing WHERE guesses_left <= 0", [])?;
+            change.commit()?;
+            return Ok(None);
+        }
+        let token = data_encoding::BASE64URL_NOPAD.encode(&code::random::<32>());
+        change.execute("DELETE FROM pairing", [])?;
+        change
+            .execute("INSERT INTO apps (name, token_sha256, paired_at) VALUES (?1, ?2, ?3)", params![app, sha256(token.as_bytes()), now])?;
+        change.commit()?;
+        Ok(Some(token))
+    }
+
+    /// The number of the app that holds this token.
+    pub fn app_with(&self, token: &str) -> Result<Option<i64>> {
+        let mut found = self.db.prepare_cached("SELECT number FROM apps WHERE token_sha256 = ?1")?;
+        Ok(found.query_row([sha256(token.as_bytes())], |row| row.get(0)).optional()?)
+    }
+
+    pub fn apps(&self) -> Result<Vec<App>> {
+        let mut rows = self.db.prepare_cached("SELECT number, name, paired_at FROM apps ORDER BY number")?;
+        let found = rows.query_map([], |row| Ok(App { number: row.get(0)?, name: row.get(1)?, paired_at: row.get(2)? }))?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// End an app's access. Whether there was such an app.
+    pub fn remove_app(&mut self, number: i64) -> Result<bool> {
+        Ok(self.db.execute("DELETE FROM apps WHERE number = ?1", [number])? > 0)
+    }
+}
+
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    digest::digest(&digest::SHA256, data).as_ref().try_into().expect("32 bytes")
+}

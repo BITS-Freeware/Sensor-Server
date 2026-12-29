@@ -1,0 +1,46 @@
+# How the Server Is Put Together
+
+One program in Rust, one SQLite file, and no other service. The [protocol](../protocol/protocol.md) says what goes over the network, and this page how the program does it and why.
+
+| File | Holds |
+| --- | --- |
+| [src/main.rs](../src/main.rs) | The commands that an owner types |
+| [src/network.rs](../src/network.rs) | TLS, HTTP, and who may connect |
+| [src/api.rs](../src/api.rs) | The answer to each request, apart from the network |
+| [src/store.rs](../src/store.rs) | The database |
+| [src/days.rs](../src/days.rs), [src/when.rs](../src/when.rs) | A day's figures, and when a day begins |
+| [src/measure.rs](../src/measure.rs) | What can be measured, its limits, and corrections |
+| [src/code.rs](../src/code.rs), [src/home.rs](../src/home.rs), [src/announce.rs](../src/announce.rs) | Pairing codes, who is at home, and Bonjour |
+
+## Choices
+
+**The owner's commands change the same file that the running server reads.** So there is no page or port for settings that someone on the network could attack, and whoever can run the commands could read the file anyway. Each change counts at once, except the port, which counts from the next start.
+
+**A sensor starts unshared.** Which sensors an app may read is the owner's choice, so a new device shows nothing until they make it.
+
+**Readings are kept already corrected.** The protocol says that a new correction changes no earlier reading, so there is nothing to go back to.
+
+**Every reading is on the disk before the next one is taken**, so a power cut loses nothing that was already kept.
+
+**Readings are kept for good.** One sensor with two measures and a reading every minute takes about 14 MB a year. An app that asks for 400 such days gets them in about 0.15 seconds on an ordinary Linux machine.
+
+**The certificate and its key are one value**, so that a crash can never leave one beside the other's old partner.
+
+**One lock guards the database**, because SQLite writes one at a time and a home has few apps. A long answer delays the next one by a fraction of a second.
+
+**TLS uses AWS's cryptography library through rustls**, because it has the hybrid key exchange that the protocol asks for.
+
+## What Protects It
+
+- Only the user who runs the server can read its folder and its files.
+- A connection from outside the home is closed before the handshake, unless the owner has turned `outside` on.
+- A handshake, a request, and a quiet connection each get 10 seconds, and a connection lasts at most five minutes. One address gets at most 32 connections, and all together 256.
+- Names can't hold control characters, so a paired app can't write to the owner's terminal through its name.
+- The code has no `unsafe` block of its own, and the compiler refuses one.
+
+## Not Done Yet
+
+- Nothing collects readings yet.
+- An owner can't yet replace a device, or delete a sensor with its readings.
+- There is no package, and no service for systemd or launchd.
+- It has run on Linux only.

@@ -2,7 +2,7 @@
 
 A small server for macOS and Linux that collects readings from the sensors in and around a home, keeps them, and hands them to apps on the same network.
 
-**Status:** being built. The [protocol](protocol/protocol.md) is written as a draft, and there is no server to run yet. The name isn't final.
+**Status:** being built. The server runs, pairs with apps, and answers them as the draft [protocol](protocol/protocol.md) says, but nothing collects readings yet. The name isn't final.
 
 ## What It Does
 
@@ -16,11 +16,25 @@ A small server for macOS and Linux that collects readings from the sensors in an
 - **It has no dashboards.** Showing the readings, and saying what they mean, is up to an app.
 - **It sends nothing anywhere.** It needs no account, and it answers only the home network until its owner says otherwise.
 
+## Trying It
+
+It needs [Rust](https://rustup.rs) and a C compiler.
+
+```sh
+cargo build --release
+target/release/sensor-server run
+```
+
+In another terminal, `sensor-server pair` shows a code that lets one app in, `sensor-server sensors` lists the sensors, and `sensor-server settings` the settings. `sensor-server help` lists the rest. Everything is kept in one folder, which `--data` can change: `~/Library/Application Support/Sensor-Server` on a Mac, and `~/.local/share/sensor-server` on Linux.
+
 ## Layout
 
 | Folder | Holds |
 | --- | --- |
 | [protocol/](protocol/) | The protocol between the server and an app: the page, the schema, a reference in Python, and test cases for any language |
+| [src/](src/), [tests/](tests/) | The server, in Rust |
+| [docs/](docs/) | [How the server is put together](docs/design.md) |
+| [tools/](tools/) | A check of the libraries' licenses |
 
 ## Taking Part
 

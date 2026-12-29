@@ -334,6 +334,33 @@
       }
     },
     {
+      "name": "a name that holds a control character, which could change what a terminal shows",
+      "message": {
+        "format": "sensors",
+        "version": "0.1",
+        "server": {
+          "id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716",
+          "name": "Home sensors",
+          "software": "example 1.0"
+        },
+        "now": "2027-04-10T09:00:00.000Z",
+        "sensors": {
+          "3f0c2b1e-7a54-4c1d-9e2f-5b6a7c8d9e01": {
+            "name": "Bed\u001b[2J 1",
+            "measures": [
+              "air_temperature",
+              "humidity"
+            ],
+            "battery": "ok",
+            "latest": {
+              "at": "2027-04-10T09:00:00.000Z",
+              "air_temperature_mdegc": 4200
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "a short secret",
       "message": {
         "format": "pair",

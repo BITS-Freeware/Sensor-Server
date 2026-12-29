@@ -33,6 +33,7 @@ A message is one JSON object in UTF-8. Its `format` says what it is, and its `ve
 
 - **Every number is a whole number**, and the end of its name says the unit: `_mdegc` is thousandths of a degree Celsius, `_ppm` parts per million, `_lx` lux, `_um` micrometers, `_mm_per_s` millimeters per second, and `_s` seconds. 21.5 °C is `21500`, and 48 percent is `480000`.
 - **An instant** is UTC to the millisecond, `2027-04-10T09:00:00.000Z`. **A date** is a calendar date, `2027-04-10`.
+- **A name**, of a server, a sensor, or an app, is one line of 1 to 100 characters in Unicode NFC, without control characters.
 - **What isn't known is left out.** `null` is never sent. A server never sends a zero that nobody measured.
 - **Parameters** in an address are percent-encoded. A plus sign in a zone's name, as in `Etc/GMT+5`, is written `%2B`. A parameter that is missing, repeated, or malformed is refused, and one that the server doesn't know is ignored.
 

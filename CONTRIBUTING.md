@@ -1,8 +1,17 @@
 # Contributing
 
-Thank you for looking. The server isn't written yet, so the most useful thing today is to read the [protocol](protocol/protocol.md) and say what your app or your sensors would need.
+Thank you for looking. Nothing collects readings yet, so the most useful thing today is to read the [protocol](protocol/protocol.md) and say what your app or your sensors would need. [docs/design.md](docs/design.md) says how the server is put together.
 
 ## Checking a Change
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+python3 tools/licenses.py
+```
+
+For the protocol and its reference:
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
@@ -18,4 +27,4 @@ The tests need Python 3.12 or later and the `openssl` command.
 - **The files in `protocol/tests/` are part of the protocol.** A server or an app in any language must agree with them, so a new rule needs a case there.
 - **Test data is invented.** Never commit a real address, serial number, or place, or readings from a real home.
 - **Every source file begins with** `SPDX-License-Identifier: MIT OR Apache-2.0`.
-- **Dependencies** need a license that fits both of ours, and a reason.
+- **Dependencies** need a license that fits both of ours, which `tools/licenses.py` checks, and a reason.
