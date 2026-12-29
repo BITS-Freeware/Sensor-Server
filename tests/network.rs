@@ -10,7 +10,8 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::crypto::{CryptoProvider, SupportedKxGroup, aws_lc_rs, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, NamedGroup, SignatureScheme, StreamOwned};
-use sensor_server::network::{Identity, listen, lock, serve};
+use sensor_server::devices;
+use sensor_server::network::{Identity, listen, lock, serve, serve_devices};
 use sensor_server::store::{Store, sha256};
 use sensor_server::when;
 
@@ -178,4 +179,32 @@ fn quiet_connections_are_dropped() {
     assert!(matches!(quiet.read(&mut [0; 1]), Ok(0)));
     assert!((8..15).contains(&began.elapsed().as_secs()), "{:?}", began.elapsed());
     assert!(server.ask("GET /about HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").starts_with("HTTP/1.1 200 OK\r\n"));
+}
+
+/// As a gateway does it: no encryption, and one line of a form.
+#[test]
+fn a_device_sends_without_encryption() {
+    let store = Arc::new(Mutex::new(Store::in_memory().unwrap()));
+    let path = devices::path(&lock(&store).add_device("Balcony").unwrap());
+    let (tell, told) = std::sync::mpsc::channel();
+    let its = store.clone();
+    std::thread::spawn(move || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let listener = listen(0).unwrap();
+            tell.send(listener.local_addr().unwrap().port()).unwrap();
+            serve_devices(listener, its).await.unwrap()
+        })
+    });
+    let port = told.recv().unwrap();
+    let ask = |request: String| {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    };
+    let given = ask(post(&path, "PASSKEY=0&stationtype=x&dateutc=2027-04-10+09:00:00&tempinf=70.7"));
+    assert!(given.starts_with("HTTP/1.1 200 OK\r\n") && given.ends_with(r#"{"dropped":0,"kept":1}"#), "{given}");
+    assert!(ask(post("/v1/pair", "{}")).starts_with("HTTP/1.1 404 Not Found\r\n"), "apps have their own door");
+    assert_eq!(lock(&store).sensors().unwrap()[0].name, "Indoors");
 }

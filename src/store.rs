@@ -25,6 +25,9 @@ pub const CODE_GUESSES: i64 = 5;
 /// The most sensors that a server shares.
 pub const MOST_SHARED: usize = 256;
 
+/// The most sensors that one device may add, so that a broken one can't fill the list.
+const MOST_OF_ONE_DEVICE: i64 = 64;
+
 /// A reading this far ahead of the clock comes from a device whose own clock is wrong.
 const AHEAD_AT_MOST: Millis = 24 * 3_600_000;
 
@@ -61,6 +64,17 @@ const STEPS: [&str; 1] = ["
         wind_gust_mm_per_s INTEGER,
         PRIMARY KEY (sensor, at)
     ) STRICT, WITHOUT ROWID;
+    CREATE TABLE devices (
+        number INTEGER PRIMARY KEY AUTOINCREMENT,  -- never used again, because sensors.source names it
+        name TEXT NOT NULL,
+        key TEXT NOT NULL UNIQUE,
+        heard_at INTEGER
+    ) STRICT;
+    CREATE TABLE rain_counters (
+        sensor INTEGER PRIMARY KEY REFERENCES sensors ON DELETE CASCADE,
+        day_um INTEGER NOT NULL,
+        year_um INTEGER
+    ) STRICT;
     CREATE TABLE apps (
         number INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
@@ -125,6 +139,48 @@ pub struct Sensor {
 pub struct Reading {
     pub at: Millis,
     pub values: Vec<(Measure, i64)>,
+}
+
+/// Something that sends readings in: a gateway with many sensors, or one sensor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    pub number: i64,
+    pub name: String,
+    pub key: String,
+    pub heard_at: Option<Millis>,
+}
+
+/// What one part of a device said about one sensor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heard {
+    /// Which sensor of the device it is. It must stay the same from report to report.
+    pub part: String,
+    /// What to call the sensor until its owner names it.
+    pub name: String,
+    pub reading: Reading,
+    pub rain: Option<RainCounters>,
+    pub battery_low: Option<bool>,
+}
+
+/// A rain gauge's running totals, for its own day and its own year.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RainCounters {
+    pub day_um: i64,
+    pub year_um: Option<i64>,
+}
+
+impl RainCounters {
+    /// What fell since the counters stood at `last`. A counter that went down has started over.
+    ///
+    /// If the server missed the turn of a day, some of what fell belongs to a day before, and nobody can say how much. So
+    /// at most today's total counts, and today's figure is right.
+    fn since(self, last: RainCounters) -> i64 {
+        match (self.year_um, last.year_um) {
+            (Some(year), Some(before)) if year >= before => (year - before).min(self.day_um),
+            _ if self.day_um >= last.day_um => self.day_um - last.day_um,
+            _ => self.day_um,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -201,6 +257,11 @@ impl Store {
         Ok(self.setting("port")?.unwrap_or(7118))
     }
 
+    /// The port that devices send their readings to.
+    pub fn device_port(&self) -> Result<u16> {
+        Ok(self.setting("device_port")?.unwrap_or(7119))
+    }
+
     /// Whether the owner lets addresses outside the home in.
     pub fn outside(&self) -> Result<bool> {
         Ok(self.setting("outside")?.unwrap_or(false))
@@ -234,17 +295,7 @@ impl Store {
     /// The number of the sensor that `source` names. A new one starts unshared, until the owner has looked at it.
     pub fn sensor(&mut self, source: &str, name: &str, measures: &[Measure]) -> Result<i64> {
         let change = self.change()?;
-        change.execute(
-            "INSERT INTO sensors (id, source, name) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
-            params![code::new_uuid(), source, name],
-        )?;
-        let number = change.query_row("SELECT number FROM sensors WHERE source = ?1", [source], |row| row.get(0))?;
-        for measure in measures {
-            change.execute(
-                "INSERT INTO sensor_measures (sensor, measure) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                params![number, measure.name()],
-            )?;
-        }
+        let number = sensor(&change, source, name, measures)?;
         change.commit()?;
         Ok(number)
     }
@@ -296,7 +347,7 @@ impl Store {
 
     /// `None` for a device that doesn't say.
     pub fn set_battery(&mut self, number: i64, low: Option<bool>) -> Result<()> {
-        let state = low.map(|low| if low { "low" } else { "ok" });
+        let state = low.map(battery);
         self.db.execute("UPDATE sensors SET battery = ?2 WHERE number = ?1", params![number, state])?;
         Ok(())
     }
@@ -311,9 +362,83 @@ impl Store {
     }
 
     pub fn correction(&self, number: i64, measure: Measure) -> Result<Correction> {
-        let mut found = self.db.prepare_cached("SELECT scale_ppm, \"offset\" FROM sensor_measures WHERE sensor = ?1 AND measure = ?2")?;
-        let found = found.query_row(params![number, measure.name()], |row| Ok(Correction { scale_ppm: row.get(0)?, offset: row.get(1)? }));
-        Ok(found.optional()?.unwrap_or(Correction::NONE))
+        correction(&self.db, number, measure)
+    }
+
+    /// Let the sensor `old` carry on with the device of the sensor `new`, which it takes over with its readings and its
+    /// corrections. False if either isn't there.
+    pub fn replace_sensor(&mut self, old: i64, new: i64) -> Result<bool> {
+        let change = self.change()?;
+        let find = |number: i64| {
+            let sql = "SELECT source, battery FROM sensors WHERE number = ?1";
+            change.query_row(sql, [number], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))).optional()
+        };
+        let (Some(_), Some((source, battery)), true) = (find(old)?, find(new)?, old != new) else { return Ok(false) };
+        change.execute("UPDATE OR IGNORE readings SET sensor = ?1 WHERE sensor = ?2", [old, new])?;
+        for table in ["sensor_measures", "rain_counters"] {
+            change.execute(&format!("DELETE FROM {table} WHERE sensor = ?1"), [old])?;
+            change.execute(&format!("UPDATE {table} SET sensor = ?1 WHERE sensor = ?2"), [old, new])?;
+        }
+        change.execute("DELETE FROM sensors WHERE number = ?1", [new])?;
+        change.execute("UPDATE sensors SET source = ?2, battery = ?3 WHERE number = ?1", params![old, source, battery])?;
+        change.commit()?;
+        Ok(true)
+    }
+
+    /// Delete a sensor and every reading it gave. Whether there was one.
+    pub fn delete_sensor(&mut self, number: i64) -> Result<bool> {
+        Ok(self.db.execute("DELETE FROM sensors WHERE number = ?1", [number])? > 0)
+    }
+
+    // ---- Devices ----
+
+    /// Let a device send readings in. The answer is the key in its address.
+    pub fn add_device(&mut self, name: &str) -> Result<String> {
+        let key = code::new_key();
+        self.db.execute("INSERT INTO devices (name, key) VALUES (?1, ?2)", params![name, key])?;
+        Ok(key)
+    }
+
+    pub fn devices(&self) -> Result<Vec<Device>> {
+        let mut rows = self.db.prepare_cached("SELECT number, name, key, heard_at FROM devices ORDER BY number")?;
+        let found =
+            rows.query_map([], |row| Ok(Device { number: row.get(0)?, name: row.get(1)?, key: row.get(2)?, heard_at: row.get(3)? }))?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The device whose address holds this key. It takes as long to find none as to find one.
+    pub fn device_with(&self, key: &str) -> Result<Option<Device>> {
+        let mut devices = self.devices()?;
+        devices.retain(|device| verify_slices_are_equal(device.key.as_bytes(), key.as_bytes()).is_ok());
+        Ok(devices.pop())
+    }
+
+    /// Stop listening to a device. Its sensors stay, with their readings. Whether there was such a device.
+    pub fn remove_device(&mut self, number: i64) -> Result<bool> {
+        Ok(self.db.execute("DELETE FROM devices WHERE number = ?1", [number])? > 0)
+    }
+
+    /// Keep everything that a device said at once, or nothing if that fails. The answer is how many readings were kept.
+    pub fn hear(&mut self, device: &Device, all: &[Heard], now: Millis) -> Result<usize> {
+        let change = self.change()?;
+        change.execute("UPDATE devices SET heard_at = ?2 WHERE number = ?1", [device.number, now])?;
+        let mut kept = 0;
+        for heard in all {
+            let mut measures: Vec<Measure> = heard.reading.values.iter().map(|&(measure, _)| measure).collect();
+            measures.extend(heard.rain.map(|_| Measure::Rain));
+            let source = format!("{}/{}", device.number, heard.part);
+            let Some(number) = sensor_of(&change, device, &source, heard, &measures)? else { continue };
+            let mut reading = heard.reading.clone();
+            if let Some(counters) = heard.rain {
+                reading.values.extend(count_rain(&change, number, counters)?.map(|fell| (Measure::Rain, fell)));
+            }
+            if let Some(low) = heard.battery_low {
+                change.execute("UPDATE sensors SET battery = ?2 WHERE number = ?1", params![number, battery(low)])?;
+            }
+            kept += usize::from(record(&change, number, &reading, now)? == Kept::Yes);
+        }
+        change.commit()?;
+        Ok(kept)
     }
 
     // ---- Readings ----
@@ -321,30 +446,7 @@ impl Store {
     /// Keep what a sensor measured. A value outside its limits comes from a broken sensor, and is dropped. A second
     /// reading at one instant adds what the first one lacks, and replaces the rest.
     pub fn record(&mut self, number: i64, reading: &Reading, now: Millis) -> Result<Kept> {
-        if reading.at > now + AHEAD_AT_MOST || reading.at <= now - LATE_AT_MOST {
-            return Ok(Kept::WrongTime);
-        }
-        let mut values = Vec::new();
-        for &(measure, value) in &reading.values {
-            let (least, greatest) = measure.limits();
-            if (least..=greatest).contains(&value) {
-                let value = self.correction(number, measure)?.apply(measure, value);
-                if (least..=greatest).contains(&value) {
-                    values.push((measure, value));
-                }
-            }
-        }
-        if values.is_empty() {
-            return Ok(Kept::Nothing);
-        }
-        let columns: String = values.iter().map(|(measure, _)| format!(", {}", measure.field())).collect();
-        let places: String = (3..3 + values.len()).map(|n| format!(", ?{n}")).collect();
-        let updates: Vec<String> = values.iter().map(|(m, _)| format!("{0} = excluded.{0}", m.field())).collect();
-        let sql =
-            format!("INSERT INTO readings (sensor, at{columns}) VALUES (?1, ?2{places}) ON CONFLICT DO UPDATE SET {}", updates.join(", "));
-        let given = [number, reading.at].into_iter().chain(values.iter().map(|&(_, value)| value));
-        self.db.prepare_cached(&sql)?.execute(params_from_iter(given.map(Sql::Integer)))?;
-        Ok(Kept::Yes)
+        record(&self.db, number, reading, now)
     }
 
     /// A sensor's readings from `start` on and before `before`, in order, at most `most`.
@@ -426,6 +528,97 @@ impl Store {
     }
 }
 
+fn sensor(db: &Connection, source: &str, name: &str, measures: &[Measure]) -> Result<i64> {
+    let sql = "INSERT INTO sensors (id, source, name) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING";
+    db.prepare_cached(sql)?.execute(params![code::new_uuid(), source, name])?;
+    let number = db.query_row("SELECT number FROM sensors WHERE source = ?1", [source], |row| row.get(0))?;
+    for measure in measures {
+        let sql = "INSERT INTO sensor_measures (sensor, measure) VALUES (?1, ?2) ON CONFLICT DO NOTHING";
+        db.prepare_cached(sql)?.execute(params![number, measure.name()])?;
+    }
+    Ok(number)
+}
+
+/// The sensor that this part of a device is, or `None` for a new one past `MOST_OF_ONE_DEVICE`.
+fn sensor_of(db: &Connection, device: &Device, source: &str, heard: &Heard, measures: &[Measure]) -> Result<Option<i64>> {
+    let known: bool = db.query_row("SELECT count(*) FROM sensors WHERE source = ?1", [source], |row| row.get(0))?;
+    let held = "SELECT count(*) FROM sensors WHERE substr(source, 1, length(?1)) = ?1";
+    if !known && db.query_row(held, [format!("{}/", device.number)], |row| row.get::<_, i64>(0))? >= MOST_OF_ONE_DEVICE {
+        return Ok(None);
+    }
+    sensor(db, source, &heard.name, measures).map(Some)
+}
+
+fn correction(db: &Connection, number: i64, measure: Measure) -> Result<Correction> {
+    let mut found = db.prepare_cached("SELECT scale_ppm, \"offset\" FROM sensor_measures WHERE sensor = ?1 AND measure = ?2")?;
+    let found = found.query_row(params![number, measure.name()], |row| Ok(Correction { scale_ppm: row.get(0)?, offset: row.get(1)? }));
+    Ok(found.optional()?.unwrap_or(Correction::NONE))
+}
+
+/// What fell since the sensor's last report, which it gives as running totals. The first report only starts the count.
+fn count_rain(db: &Connection, number: i64, counters: RainCounters) -> Result<Option<i64>> {
+    let sql = "SELECT day_um, year_um FROM rain_counters WHERE sensor = ?1";
+    let last = db.query_row(sql, [number], |row| Ok(RainCounters { day_um: row.get(0)?, year_um: row.get(1)? })).optional()?;
+    let sql = "INSERT OR REPLACE INTO rain_counters VALUES (?1, ?2, ?3)";
+    db.execute(sql, params![number, counters.day_um, counters.year_um])?;
+    Ok(last.map(|last| counters.since(last)))
+}
+
+fn battery(low: bool) -> &'static str {
+    if low { "low" } else { "ok" }
+}
+
+/// Keep one reading. `Store::record` says how.
+fn record(db: &Connection, number: i64, reading: &Reading, now: Millis) -> Result<Kept> {
+    if reading.at > now + AHEAD_AT_MOST || reading.at <= now - LATE_AT_MOST {
+        return Ok(Kept::WrongTime);
+    }
+    let mut values = Vec::new();
+    for &(measure, value) in &reading.values {
+        let (least, greatest) = measure.limits();
+        if (least..=greatest).contains(&value) {
+            let value = correction(db, number, measure)?.apply(measure, value);
+            if (least..=greatest).contains(&value) {
+                values.push((measure, value));
+            }
+        }
+    }
+    if values.is_empty() {
+        return Ok(Kept::Nothing);
+    }
+    let columns: String = values.iter().map(|(measure, _)| format!(", {}", measure.field())).collect();
+    let places: String = (3..3 + values.len()).map(|n| format!(", ?{n}")).collect();
+    let updates: Vec<String> = values.iter().map(|(m, _)| format!("{0} = excluded.{0}", m.field())).collect();
+    let sql =
+        format!("INSERT INTO readings (sensor, at{columns}) VALUES (?1, ?2{places}) ON CONFLICT DO UPDATE SET {}", updates.join(", "));
+    let given = [number, reading.at].into_iter().chain(values.iter().map(|&(_, value)| value));
+    db.prepare_cached(&sql)?.execute(params_from_iter(given.map(Sql::Integer)))?;
+    Ok(Kept::Yes)
+}
+
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     digest::digest(&digest::SHA256, data).as_ref().try_into().expect("32 bytes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rain_since_the_last_report() {
+        let at = |day_um, year_um| RainCounters { day_um, year_um };
+        for (name, last, now, fell) in [
+            ("nothing", at(500, Some(9000)), at(500, Some(9000)), 0),
+            ("more", at(500, Some(9000)), at(800, Some(9300)), 300),
+            ("a new day", at(500, Some(9000)), at(0, Some(9000)), 0),
+            ("a new day, with rain", at(500, Some(9000)), at(200, Some(9200)), 200),
+            ("days were missed, and only today's rain is known to be today's", at(500, Some(9000)), at(700, Some(12_000)), 700),
+            ("a new year", at(500, Some(9000)), at(100, Some(100)), 100),
+            ("no yearly counter", at(500, None), at(800, None), 300),
+            ("no yearly counter, and a new day", at(500, None), at(200, None), 200),
+            ("the owner set the yearly total by hand", at(500, Some(9000)), at(500, Some(400_000)), 500),
+        ] {
+            assert_eq!(now.since(last), fell, "{name}");
+        }
+    }
 }

@@ -15,6 +15,11 @@ pub fn new_secret() -> String {
     to_symbols(&random::<5>())
 }
 
+/// A new key for a device's address: 80 random bits.
+pub fn new_key() -> String {
+    to_symbols(&random::<10>())
+}
+
 /// `N` random bytes.
 pub fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];

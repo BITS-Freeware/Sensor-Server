@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for looking. Nothing collects readings yet, so the most useful thing today is to read the [protocol](protocol/protocol.md) and say what your app or your sensors would need. [docs/design.md](docs/design.md) says how the server is put together.
+Thank you for looking. The most useful thing today is to try it with real sensors, or to read the [protocol](protocol/protocol.md) and say what your app or your sensors would need. [docs/design.md](docs/design.md) says how the server is put together.
 
 ## Checking a Change
 

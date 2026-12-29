@@ -2,7 +2,7 @@
 
 A small server for macOS and Linux that collects readings from the sensors in and around a home, keeps them, and hands them to apps on the same network.
 
-**Status:** being built. The server runs, pairs with apps, and answers them as the draft [protocol](protocol/protocol.md) says, but nothing collects readings yet. The name isn't final.
+**Status:** being built. The server takes readings from Ecowitt gateways and from any device that can send to a web address, and gives them to paired apps as the draft [protocol](protocol/protocol.md) says. It hasn't met a real gateway yet. MQTT and Home Assistant come next. The name isn't final.
 
 ## What It Does
 
@@ -25,7 +25,16 @@ cargo build --release
 target/release/sensor-server run
 ```
 
-In another terminal, `sensor-server pair` shows a code that lets one app in, `sensor-server sensors` lists the sensors, and `sensor-server settings` the settings. `sensor-server help` lists the rest. Everything is kept in one folder, which `--data` can change: `~/Library/Application Support/Sensor-Server` on a Mac, and `~/.local/share/sensor-server` on Linux.
+In another terminal:
+
+| Command | Does |
+| --- | --- |
+| `sensor-server devices add "Balcony"` | Makes an address for a gateway or a board to [send its readings to](protocol/devices.md) |
+| `sensor-server sensors` | Lists the sensors that have reported, with their latest readings |
+| `sensor-server sensors share 1` | Lets apps read sensor 1 |
+| `sensor-server pair` | Shows a code that lets one app in |
+
+`sensor-server help` lists the rest. Everything is kept in one folder, which `--data` can change: `~/Library/Application Support/Sensor-Server` on a Mac, and `~/.local/share/sensor-server` on Linux.
 
 ## Layout
 

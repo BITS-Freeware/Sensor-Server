@@ -67,6 +67,10 @@ pub fn answer(store: &mut Store, request: &Request<'_>, now: Millis) -> Answer {
             (503, "busy")
         }
     };
+    error(status, code)
+}
+
+pub fn error(status: u16, code: &str) -> Answer {
     Answer { status, message: Some(json!({ "format": "error", "version": VERSION, "code": code })) }
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Carries requests and answers: HTTP/1.1 inside TLS 1.3, for the home network only.
+//! Carries requests and answers: HTTP/1.1 inside TLS 1.3 for apps, and without it for devices that lack it.
 //!
 //! A server that anyone on the network can reach has to survive them. A peer that goes quiet is dropped at a deadline,
 //! whether it stalls in the handshake, in a request, or in reading the answer, and one peer can't hold every connection.
@@ -19,11 +19,13 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use socket2::{Domain, Socket, Type};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio_rustls::TlsAcceptor;
 
-use crate::api::{self, MOST_BODY, Request};
+use crate::api::{self, Answer, Request};
+use crate::devices;
 use crate::home;
 use crate::store::{self, Store};
 use crate::when;
@@ -99,9 +101,26 @@ pub fn listen(port: u16) -> io::Result<TcpListener> {
     })
 }
 
-/// Serve until the program ends.
+/// Who comes in where.
+#[derive(Clone)]
+enum Door {
+    Apps(TlsAcceptor),
+    /// Most sensors for the home know nothing of TLS. They can only add readings, and learn nothing here.
+    Devices,
+}
+
+/// Answer apps until the program ends.
 pub async fn serve(listener: TcpListener, store: Arc<Mutex<Store>>) -> Result<Infallible, Box<dyn std::error::Error>> {
     let tls = Identity::of(&mut lock(&store))?.tls()?;
+    welcome(listener, store, Door::Apps(tls)).await
+}
+
+/// Take readings from devices until the program ends.
+pub async fn serve_devices(listener: TcpListener, store: Arc<Mutex<Store>>) -> Result<Infallible, Box<dyn std::error::Error>> {
+    welcome(listener, store, Door::Devices).await
+}
+
+async fn welcome(listener: TcpListener, store: Arc<Mutex<Store>>, door: Door) -> Result<Infallible, Box<dyn std::error::Error>> {
     let slots = Arc::new(Semaphore::new(MOST_CONNECTIONS));
     let peers = Peers::default();
     loop {
@@ -117,18 +136,20 @@ pub async fn serve(listener: TcpListener, store: Arc<Mutex<Store>>) -> Result<In
         let address = from.ip().to_canonical();
         // Dropping the stream closes it, and nothing has been sent.
         let Some(place) = peers.take(address) else { continue };
-        let (tls, store) = (tls.clone(), store.clone());
+        let (door, store) = (door.clone(), store.clone());
         tokio::spawn(async move {
             let _held = (slot, place);
-            if is_welcome(address, store.clone()).await {
-                let _ = tokio::time::timeout(CONNECTION_LIFE, converse(stream, tls, store)).await;
+            if is_welcome(address, &door, store.clone()).await {
+                let _ = tokio::time::timeout(CONNECTION_LIFE, converse(stream, door, store)).await;
             }
         });
     }
 }
 
-async fn is_welcome(address: IpAddr, store: Arc<Mutex<Store>>) -> bool {
-    let asked = move || address.is_ipv6() && home::at_home(address, &home::own_networks()) || lock(&store).outside().unwrap_or(false);
+async fn is_welcome(address: IpAddr, door: &Door, store: Arc<Mutex<Store>>) -> bool {
+    let for_apps = matches!(door, Door::Apps(_)); // no setting opens the other door to strangers
+    let asked =
+        move || address.is_ipv6() && home::at_home(address, &home::own_networks()) || for_apps && lock(&store).outside().unwrap_or(false);
     home::at_home(address, &[]) || tokio::task::spawn_blocking(asked).await.unwrap_or(false)
 }
 
@@ -137,9 +158,21 @@ pub fn lock(store: &Mutex<Store>) -> std::sync::MutexGuard<'_, Store> {
     store.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-async fn converse(stream: TcpStream, tls: TlsAcceptor, store: Arc<Mutex<Store>>) {
-    let Ok(Ok(stream)) = tokio::time::timeout(PATIENCE, tls.accept(stream)).await else { return };
-    let service = service_fn(move |request| respond(request, store.clone()));
+async fn converse(stream: TcpStream, door: Door, store: Arc<Mutex<Store>>) {
+    match door {
+        Door::Apps(tls) => {
+            if let Ok(Ok(stream)) = tokio::time::timeout(PATIENCE, tls.accept(stream)).await {
+                talk(stream, api::answer, api::MOST_BODY, store).await;
+            }
+        }
+        Door::Devices => talk(stream, devices::answer, devices::MOST_BODY, store).await,
+    }
+}
+
+type Answering = fn(&mut Store, &Request<'_>, when::Millis) -> Answer;
+
+async fn talk(stream: impl AsyncRead + AsyncWrite + Unpin, answering: Answering, most: usize, store: Arc<Mutex<Store>>) {
+    let service = service_fn(move |request| respond(request, answering, most, store.clone()));
     let _ = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(PATIENCE)
@@ -148,9 +181,14 @@ async fn converse(stream: TcpStream, tls: TlsAcceptor, store: Arc<Mutex<Store>>)
         .await;
 }
 
-async fn respond(request: hyper::Request<Incoming>, store: Arc<Mutex<Store>>) -> Result<hyper::Response<Full<Bytes>>, io::Error> {
+async fn respond(
+    request: hyper::Request<Incoming>,
+    answering: Answering,
+    most: usize,
+    store: Arc<Mutex<Store>>,
+) -> Result<hyper::Response<Full<Bytes>>, io::Error> {
     let (head, body) = request.into_parts();
-    let body = tokio::time::timeout(PATIENCE, Limited::new(body, MOST_BODY).collect()).await?;
+    let body = tokio::time::timeout(PATIENCE, Limited::new(body, most).collect()).await?;
     let body = match body {
         Ok(body) => Some(body.to_bytes()),
         Err(error) if error.is::<http_body_util::LengthLimitError>() => None,
@@ -167,7 +205,7 @@ async fn respond(request: hyper::Request<Incoming>, store: Arc<Mutex<Store>>) ->
             token,
             body: body.as_deref(),
         };
-        api::answer(&mut lock(&store), &request, when::now())
+        answering(&mut lock(&store), &request, when::now())
     })
     .await
     .map_err(io::Error::other)?;

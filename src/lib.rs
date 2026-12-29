@@ -6,6 +6,8 @@ pub mod announce;
 pub mod api;
 pub mod code;
 pub mod days;
+pub mod devices;
+pub mod ecowitt;
 pub mod home;
 pub mod measure;
 pub mod network;

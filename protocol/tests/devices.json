@@ -1,0 +1,161 @@
+{
+  "about": "Reports from one device named Balcony, sent one after another to a new server. After each one, `sensors` holds every reading so far, by the sensor's first name. `form` is a report from an Ecowitt gateway, and is sent percent-encoded.",
+  "conversations": [
+    {
+      "name": "A board that is one sensor",
+      "steps": [
+        {
+          "name": "now",
+          "now": "2027-04-10T09:00:00.000Z",
+          "body": { "air_temperature_mdegc": 21500, "humidity_ppm": 480000 },
+          "status": 200,
+          "answer": { "kept": 1, "dropped": 0 },
+          "sensors": {
+            "Balcony": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 21500, "humidity_ppm": 480000 }]
+          }
+        },
+        {
+          "name": "what it saved, with a field that this version doesn't know",
+          "now": "2027-04-10T10:00:00.000Z",
+          "body": [
+            { "at": "2027-04-10T08:00:00.000Z", "air_temperature_mdegc": 19000, "radon": 5 },
+            { "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 21500 }
+          ],
+          "status": 200,
+          "answer": { "kept": 2, "dropped": 0 },
+          "sensors": {
+            "Balcony": [
+              { "at": "2027-04-10T08:00:00.000Z", "air_temperature_mdegc": 19000 },
+              { "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 21500, "humidity_ppm": 480000 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A board with two sensors, and readings that can't be right",
+      "steps": [
+        {
+          "name": "a loose wire, a clock that was never set, and a good one",
+          "now": "2027-04-10T09:00:00.000Z",
+          "body": [
+            { "sensor": "bed 1", "soil_temperature_mdegc": -127000 },
+            { "sensor": "bed 1", "at": "2000-01-01T00:00:00.000Z", "soil_temperature_mdegc": 9000 },
+            { "sensor": "bed 2", "soil_moisture_ppm": 275000, "battery": "low" }
+          ],
+          "status": 200,
+          "answer": { "kept": 1, "dropped": 2 },
+          "sensors": {
+            "bed 1": [],
+            "bed 2": [{ "at": "2027-04-10T09:00:00.000Z", "soil_moisture_ppm": 275000 }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports that make no sense",
+      "steps": [
+        { "name": "nothing", "now": "2027-04-10T09:00:00.000Z", "body": {}, "status": 400, "sensors": {} },
+        { "name": "an empty list", "now": "2027-04-10T09:00:00.000Z", "body": [], "status": 400, "sensors": {} },
+        { "name": "a word", "now": "2027-04-10T09:00:00.000Z", "body": "warm", "status": 400, "sensors": {} },
+        { "name": "a fraction", "now": "2027-04-10T09:00:00.000Z", "body": { "air_temperature_mdegc": 21.5 }, "status": 400, "sensors": {} },
+        { "name": "a number as text", "now": "2027-04-10T09:00:00.000Z", "body": { "air_temperature_mdegc": "21500" }, "status": 400, "sensors": {} },
+        { "name": "local time", "now": "2027-04-10T09:00:00.000Z", "body": { "at": "2027-04-10T09:00:00", "humidity_ppm": 1 }, "status": 400, "sensors": {} },
+        { "name": "a name of two lines", "now": "2027-04-10T09:00:00.000Z", "body": { "sensor": "a\nb", "humidity_ppm": 1 }, "status": 400, "sensors": {} },
+        {
+          "name": "one bad reading, so nothing beside it is kept",
+          "now": "2027-04-10T09:00:00.000Z",
+          "body": [{ "humidity_ppm": 480000 }, { "humidity_ppm": null }],
+          "status": 400,
+          "sensors": {}
+        }
+      ]
+    },
+    {
+      "name": "An Ecowitt gateway",
+      "steps": [
+        {
+          "name": "32 °F is 0 °C, and the first report only starts counting the rain",
+          "now": "2027-04-10T09:00:00.000Z",
+          "form": {
+            "PASSKEY": "00000000000000000000000000000000",
+            "stationtype": "GW0000_V0.0.0",
+            "dateutc": "now",
+            "tempinf": "70.7",
+            "humidityin": "45",
+            "tempf": "32.0",
+            "humidity": "91",
+            "windgustmph": "10.00",
+            "solarradiation": "100.00",
+            "dailyrainin": "0.100",
+            "yearlyrainin": "4.000",
+            "temp2f": "-4.0",
+            "humidity2": "",
+            "soilmoisture1": "41",
+            "tf_ch1": "50.18",
+            "wh65batt": "0",
+            "batt2": "1",
+            "soilbatt1": "1.6"
+          },
+          "status": 200,
+          "sensors": {
+            "Indoors": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 21500, "humidity_ppm": 450000 }],
+            "Outdoors": [
+              {
+                "at": "2027-04-10T09:00:00.000Z",
+                "air_temperature_mdegc": 0,
+                "humidity_ppm": 910000,
+                "light_lx": 12670,
+                "wind_gust_mm_per_s": 4470
+              }
+            ],
+            "Rain Gauge": [],
+            "Thermometer 2": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": -20000 }],
+            "Soil Moisture 1": [{ "at": "2027-04-10T09:00:00.000Z", "soil_moisture_ppm": 410000 }],
+            "Probe 1": [{ "at": "2027-04-10T09:00:00.000Z", "soil_temperature_mdegc": 10100 }]
+          }
+        },
+        {
+          "name": "a tenth of an inch more is 2540 micrometers",
+          "now": "2027-04-10T09:01:00.000Z",
+          "form": {
+            "PASSKEY": "00000000000000000000000000000000",
+            "stationtype": "GW0000_V0.0.0",
+            "dailyrainin": "0.200",
+            "yearlyrainin": "4.100",
+            "tf_ch1": "-9999"
+          },
+          "status": 200,
+          "sensors": {
+            "Indoors": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": 21500, "humidity_ppm": 450000 }],
+            "Outdoors": [
+              {
+                "at": "2027-04-10T09:00:00.000Z",
+                "air_temperature_mdegc": 0,
+                "humidity_ppm": 910000,
+                "light_lx": 12670,
+                "wind_gust_mm_per_s": 4470
+              }
+            ],
+            "Rain Gauge": [{ "at": "2027-04-10T09:01:00.000Z", "rain_um": 2540 }],
+            "Thermometer 2": [{ "at": "2027-04-10T09:00:00.000Z", "air_temperature_mdegc": -20000 }],
+            "Soil Moisture 1": [{ "at": "2027-04-10T09:00:00.000Z", "soil_moisture_ppm": 410000 }],
+            "Probe 1": [{ "at": "2027-04-10T09:00:00.000Z", "soil_temperature_mdegc": 10100 }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Another maker's form",
+      "steps": [
+        {
+          "name": "is refused, and not guessed at",
+          "now": "2027-04-10T09:00:00.000Z",
+          "form": { "ID": "x", "PASSWORD": "x", "tempf": "70.7" },
+          "status": 400,
+          "sensors": {}
+        }
+      ]
+    }
+  ]
+}

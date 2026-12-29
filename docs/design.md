@@ -8,6 +8,7 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 | [src/network.rs](../src/network.rs) | TLS, HTTP, and who may connect |
 | [src/api.rs](../src/api.rs) | The answer to each request, apart from the network |
 | [src/store.rs](../src/store.rs) | The database |
+| [src/devices.rs](../src/devices.rs), [src/ecowitt.rs](../src/ecowitt.rs) | What devices send in, as [protocol/devices.md](../protocol/devices.md) says |
 | [src/days.rs](../src/days.rs), [src/when.rs](../src/when.rs) | A day's figures, and when a day begins |
 | [src/measure.rs](../src/measure.rs) | What can be measured, its limits, and corrections |
 | [src/code.rs](../src/code.rs), [src/home.rs](../src/home.rs), [src/announce.rs](../src/announce.rs) | Pairing codes, who is at home, and Bonjour |
@@ -19,6 +20,12 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 **A sensor starts unshared.** Which sensors an app may read is the owner's choice, so a new device shows nothing until they make it.
 
 **Readings are kept already corrected.** The protocol says that a new correction changes no earlier reading, so there is nothing to go back to.
+
+**Devices have a door of their own.** Most sensors for the home can't encrypt, so they send to a second port, 7119, that takes readings and gives nothing back. It is open only while the owner has a device in the list, and no setting opens it to the internet.
+
+**The gateway calls the server, and not the other way around**, because Ecowitt's upload has kept its fields for years, while the pages that a gateway serves change with its firmware.
+
+**A device's report is kept whole or not at all**, in one change to the database, so a gateway with 20 sensors writes to the disk once.
 
 **Every reading is on the disk before the next one is taken**, so a power cut loses nothing that was already kept.
 
@@ -40,7 +47,7 @@ One program in Rust, one SQLite file, and no other service. The [protocol](../pr
 
 ## Not Done Yet
 
-- Nothing collects readings yet.
-- An owner can't yet replace a device, or delete a sensor with its readings.
+- It reads Ecowitt's upload, and any device that sends the [documented report](../protocol/devices.md). MQTT and Home Assistant come next.
+- No real gateway has sent to it yet.
 - There is no package, and no service for systemd or launchd.
 - It has run on Linux only.

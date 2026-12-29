@@ -9,7 +9,7 @@ use sensor_server::api::{Answer, Request, answer, day};
 use sensor_server::measure::{Correction, Measure};
 use sensor_server::store::{Kept, LATE_AT_MOST, Reading, Store};
 use sensor_server::when::{self, Millis};
-use sensor_server::{code, home};
+use sensor_server::{code, devices, home};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -269,4 +269,103 @@ fn a_newer_file_is_left_alone() {
     drop(Store::open(&path).unwrap());
     Connection::open(&path).unwrap().pragma_update(None, "user_version", 99).unwrap();
     assert!(Store::open(&path).is_err());
+}
+
+#[test]
+fn devices_send_readings_in() {
+    for conversation in list(&load("devices")["conversations"]) {
+        let mut store = Store::in_memory().unwrap();
+        let path = devices::path(&store.add_device("Balcony").unwrap());
+        for step in list(&conversation["steps"]) {
+            let name = format!("{}: {}", conversation["name"], step["name"]);
+            let body = match step.get("form") {
+                Some(form) => {
+                    let fields = form.as_object().unwrap().iter().map(|(field, value)| (field, text(value)));
+                    form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish()
+                }
+                None => step["body"].to_string(),
+            };
+            let request = Request { method: "POST", path: &path, query: "", token: None, body: Some(body.as_bytes()) };
+            let given = devices::answer(&mut store, &request, at(&step["now"]));
+            assert_eq!(given.status, step["status"], "{name}");
+            if let Some(answer) = step.get("answer") {
+                assert_eq!(given.message.as_ref(), Some(answer), "{name}");
+            }
+            let mut kept = serde_json::Map::new();
+            for sensor in store.sensors().unwrap() {
+                assert!(!sensor.shared, "{name}");
+                let readings = store.readings(sensor.number, 0, i64::MAX, 100).unwrap();
+                kept.insert(sensor.name, readings.iter().map(to_json).collect());
+            }
+            assert_eq!(Value::Object(kept), step["sensors"], "{name}");
+        }
+    }
+}
+
+fn to_json(reading: &Reading) -> Value {
+    let mut out = json!({ "at": when::instant(reading.at) });
+    for (measure, value) in &reading.values {
+        out[measure.field()] = (*value).into();
+    }
+    out
+}
+
+#[test]
+fn a_device_needs_its_own_address() {
+    let mut store = Store::in_memory().unwrap();
+    let path = devices::path(&store.add_device("Balcony").unwrap());
+    let body = br#"{"humidity_ppm":480000}"#;
+    let status = |method, path: &str, store: &mut Store| {
+        devices::answer(store, &Request { method, path, query: "", token: None, body: Some(body) }, 1000).status
+    };
+    assert_eq!(status("POST", &path, &mut store), 200);
+    assert_eq!(status("POST", &format!("{path}/"), &mut store), 200);
+    assert_eq!(status("GET", &path, &mut store), 404);
+    assert_eq!(status("POST", &path[..path.len() - 1], &mut store), 404);
+    assert_eq!(status("POST", "/v1/in/", &mut store), 404);
+    assert_eq!(status("GET", "/about", &mut store), 404);
+    assert_eq!(store.devices().unwrap()[0].heard_at, Some(1000));
+    assert!(store.remove_device(1).unwrap());
+    assert_eq!(status("POST", &path, &mut store), 404);
+    assert_eq!(store.sensors().unwrap().len(), 1, "its sensors stay");
+    store.add_device("Another").unwrap();
+    assert_eq!(store.devices().unwrap()[0].number, 2, "a number is never used again");
+}
+
+#[test]
+fn one_device_adds_at_most_64_sensors() {
+    let mut store = Store::in_memory().unwrap();
+    let path = devices::path(&store.add_device("Balcony").unwrap());
+    let reports: Vec<Value> = (0..70).map(|n| json!({ "sensor": format!("s{n}"), "humidity_ppm": 1 })).collect();
+    let body = Value::Array(reports).to_string();
+    let request = Request { method: "POST", path: &path, query: "", token: None, body: Some(body.as_bytes()) };
+    for _ in 0..2 {
+        assert_eq!(devices::answer(&mut store, &request, 1000).message, Some(json!({ "kept": 64, "dropped": 6 })));
+    }
+    assert_eq!(store.sensors().unwrap().len(), 64);
+}
+
+#[test]
+fn a_new_device_carries_on_as_the_old_sensor() {
+    let mut store = Store::in_memory().unwrap();
+    let old = store.sensor("1/a", "Greenhouse", &[Measure::Humidity, Measure::Light]).unwrap();
+    let new = store.sensor("1/b", "b", &[Measure::Humidity]).unwrap();
+    let id = store.sensors().unwrap()[0].id.clone();
+    store.correct(new, Measure::Humidity, Correction { scale_ppm: 1_000_000, offset: 5 }).unwrap();
+    for (sensor, at, value) in [(old, 1000, 1), (old, 2000, 2), (new, 2000, 3), (new, 3000, 4)] {
+        store.record(sensor, &Reading { at, values: vec![(Measure::Humidity, value)] }, at).unwrap();
+    }
+    assert!(!store.replace_sensor(old, old).unwrap());
+    assert!(!store.replace_sensor(old, 99).unwrap());
+    assert!(store.replace_sensor(old, new).unwrap());
+    let sensors = store.sensors().unwrap();
+    assert_eq!(sensors.len(), 1);
+    assert_eq!((&sensors[0].id, sensors[0].name.as_str(), sensors[0].source.as_str()), (&id, "Greenhouse", "1/b"));
+    assert_eq!(sensors[0].measures, [Measure::Humidity]);
+    assert_eq!(store.correction(old, Measure::Humidity).unwrap().offset, 5);
+    let kept: Vec<i64> = store.readings(old, 0, 9000, 9).unwrap().iter().map(|reading| reading.values[0].1).collect();
+    assert_eq!(kept, [1, 2, 9], "the old sensor's own reading wins at an instant that both have");
+    assert_eq!(store.sensor("1/b", "b", &[]).unwrap(), old);
+    assert!(store.delete_sensor(old).unwrap());
+    assert!(store.sensors().unwrap().is_empty() && store.readings(old, 0, 9000, 9).unwrap().is_empty());
 }

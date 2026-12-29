@@ -11,6 +11,7 @@ The protocol only reads. Nothing in it changes a setting, moves a valve, or swit
 | [protocol.schema.json](protocol.schema.json) | Every message, field by field |
 | [protocol.py](protocol.py) | A reference in code, with a server to build an app against |
 | [tests/](tests/) | Cases that a server or an app in any language must pass |
+| [devices.md](devices.md) | How a sensor or a gateway sends its readings to the server, which an app never needs |
 
 The schema is the authority on fields, and this page on meaning. *Must*, *should*, and *may* have their usual weight in a specification.
 
@@ -264,6 +265,7 @@ These figures are exact, so that two apps that ask, or two servers that hold the
 | [tests/days.json](tests/days.json) | Gives these days | |
 | [tests/addresses.json](tests/addresses.json) | Answers these addresses, and closes on the rest | |
 | [tests/exchanges.json](tests/exchanges.json) | Loads [tests/state.json](tests/state.json), and answers each request as shown | |
+| [tests/devices.json](tests/devices.json) | Keeps these readings from these reports | |
 
 ```sh
 python3 protocol.py check FILE...

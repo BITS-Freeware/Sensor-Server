@@ -17,7 +17,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use sensor_server::measure::{Correction, Measure, decimal, parse_decimal};
 use sensor_server::network::Identity;
 use sensor_server::store::{MOST_SHARED, Sensor, Store};
-use sensor_server::{announce, api, code, home, network, when};
+use sensor_server::{announce, api, code, devices, home, network, when};
 
 type Done = Result<(), Box<dyn Error>>;
 
@@ -38,6 +38,11 @@ enum Command {
     Run,
     /// Show a code that lets one app in
     Pair,
+    /// List the devices that send readings in, or change them
+    Devices {
+        #[command(subcommand)]
+        change: Option<Devices>,
+    },
     /// List the paired apps, or remove one
     Apps {
         #[command(subcommand)]
@@ -62,6 +67,14 @@ enum Apps {
 }
 
 #[derive(Subcommand)]
+enum Devices {
+    /// Make an address for a device, or for a gateway with many sensors, to send readings to
+    Add { name: String },
+    /// Stop listening to a device. Its sensors stay, with their readings
+    Remove { number: i64 },
+}
+
+#[derive(Subcommand)]
 enum Sensors {
     /// Give a sensor another name
     Rename { number: i64, name: String },
@@ -69,6 +82,15 @@ enum Sensors {
     Share { number: i64 },
     /// Stop sharing a sensor. Its readings are still collected
     Hide { number: i64 },
+    /// Let an old sensor carry on with a new device: `new` is the number that the new device got in the list
+    Replace { old: i64, new: i64 },
+    /// Delete a sensor and every reading it gave. This can't be undone
+    Delete {
+        number: i64,
+        /// Yes, delete them all
+        #[arg(long)]
+        yes: bool,
+    },
     /// Correct what a sensor measures from now on. Earlier readings stay as they are
     Correct {
         number: i64,
@@ -97,6 +119,11 @@ enum Settings {
     Name { name: String },
     /// The port to listen on, from the next start
     Port {
+        #[arg(value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+    },
+    /// The port that devices send readings to, from the next start
+    DevicePort {
         #[arg(value_parser = clap::value_parser!(u16).range(1..))]
         port: u16,
     },
@@ -129,6 +156,9 @@ fn run(cli: Cli) -> Done {
     match cli.command {
         Command::Run => serve(store),
         Command::Pair => pair(&mut store),
+        Command::Devices { change: None } => list_devices(&store),
+        Command::Devices { change: Some(Devices::Add { name }) } => add_device(&mut store, valid_name(&name)?),
+        Command::Devices { change: Some(Devices::Remove { number }) } => found(store.remove_device(number)?, "device", number),
         Command::Apps { change: None } => list_apps(&store),
         Command::Apps { change: Some(Apps::Remove { number }) } => found(store.remove_app(number)?, "app", number),
         Command::Sensors { change: None } => list_sensors(&store),
@@ -163,10 +193,69 @@ async fn serve(store: Store) -> Done {
     println!("Sensor-Server is running on port {port}.");
     tokio::select! {
         ended = network::serve(listener, store.clone()) => match ended? {},
-        () = announce::announce(store, port) => Ok(()),
+        () = announce::announce(store.clone(), port) => Ok(()),
+        () = hear_devices(store) => Ok(()),
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = stop.recv() => Ok(()),
     }
+}
+
+/// Keep the devices' port open while there is a device, and closed otherwise.
+async fn hear_devices(store: Arc<Mutex<Store>>) {
+    let any = || !network::lock(&store).devices().unwrap_or_default().is_empty();
+    let until = async |wanted| {
+        while any() != wanted {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    };
+    loop {
+        until(true).await;
+        let port = network::lock(&store).device_port().unwrap_or_default();
+        match network::listen(port) {
+            Ok(listener) => tokio::select! {
+                Err(error) = network::serve_devices(listener, store.clone()) => eprintln!("sensor-server: {error}"),
+                () = until(false) => {}
+            },
+            Err(error) => {
+                eprintln!("sensor-server: can't listen for devices on port {port}: {error}");
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+        }
+    }
+}
+
+fn list_devices(store: &Store) -> Done {
+    let devices = store.devices()?;
+    if devices.is_empty() {
+        println!("No device sends readings in. `sensor-server devices add` makes an address for one.");
+    }
+    for device in devices {
+        let heard = device.heard_at.map_or("not heard from yet".into(), |at| format!("last heard from at {}", when::instant(at)));
+        println!("{:>4}  {}, {heard}\n      {}", device.number, device.name, device_address(store, &device.key)?);
+    }
+    Ok(())
+}
+
+fn add_device(store: &mut Store, name: &str) -> Done {
+    let key = store.add_device(name)?;
+    let port = store.device_port()?;
+    println!("{name} can send its readings to:\n\n    {}\n", device_address(store, &key)?);
+    println!("For an Ecowitt gateway or weather station, open its app or its web page, and turn on the customized upload:");
+    println!(
+        "    Protocol  Ecowitt\n    Server    {}",
+        home::reachable_addresses(port)
+            .first()
+            .map_or("this machine's address", |a| { a.rsplit_once(':').map_or(a.as_str(), |(host, _)| host) })
+    );
+    println!("    Path      {}\n    Port      {port}\n    Interval  60 seconds\n", devices::path(&key));
+    println!("Its sensors appear in `sensor-server sensors`, and `sensor-server sensors share` lets apps read them.");
+    Ok(())
+}
+
+fn device_address(store: &Store, key: &str) -> Result<String, Box<dyn Error>> {
+    let port = store.device_port()?;
+    let host = home::reachable_addresses(port).first().cloned().unwrap_or_else(|| format!("localhost:{port}"));
+    Ok(format!("http://{host}{}", devices::path(key)))
 }
 
 fn pair(store: &mut Store) -> Done {
@@ -215,7 +304,9 @@ fn list_sensors(store: &Store) -> Done {
         println!("No sensor has reported yet.");
     }
     for sensor in sensors {
-        println!("{:>4}  {} ({}), from {}", sensor.number, sensor.name, if sensor.shared { "shared" } else { "not shared" }, sensor.source);
+        let from = sensor.source.replacen('/', " ", 1);
+        let shared = if sensor.shared { "shared" } else { "not shared" };
+        println!("{:>4}  {}, {shared}, from device {}", sensor.number, sensor.name, from.trim());
         if sensor.battery.as_deref() == Some("low") {
             println!("      The battery is low.");
         }
@@ -254,6 +345,19 @@ fn change_sensor(store: &mut Store, change: Sensors) -> Done {
             }
             Ok(())
         }
+        Sensors::Replace { old, new } => {
+            if store.replace_sensor(old, new)? {
+                println!("Sensor {old} carries on with the device of sensor {new}, which is gone from the list.");
+                return Ok(());
+            }
+            Err("both numbers must be in the list of sensors, and differ".into())
+        }
+        Sensors::Delete { number, yes } => {
+            if !yes {
+                return Err(format!("this deletes every reading of sensor {number} for good. Add --yes to do it").into());
+            }
+            found(store.delete_sensor(number)?, "sensor", number)
+        }
         Sensors::Correct { number, measure, by } => {
             let (unit, digits) = measure.for_people();
             let scale_ppm = parse_decimal(&by.scale, 6).filter(|scale| (1..=1_000_000_000).contains(scale));
@@ -276,6 +380,7 @@ fn change_setting(store: &mut Store, change: Settings) -> Done {
     match change {
         Settings::Name { name } => store.set("name", valid_name(&name)?)?,
         Settings::Port { port } => store.set("port", port)?,
+        Settings::DevicePort { port } => store.set("device_port", port)?,
         Settings::Announce { switch } => store.set("announce", switch == Switch::On)?,
         Settings::Outside { switch } => store.set("outside", switch == Switch::On)?,
     }
@@ -284,10 +389,11 @@ fn change_setting(store: &mut Store, change: Settings) -> Done {
 
 fn show_settings(store: &Store) -> Done {
     let switch = |on| if on { "on" } else { "off" };
-    println!("name      {}", store.name()?);
-    println!("port      {}", store.port()?);
-    println!("announce  {}", switch(store.announce()?));
-    println!("outside   {}", switch(store.outside()?));
+    println!("name         {}", store.name()?);
+    println!("port         {}", store.port()?);
+    println!("device-port  {}", store.device_port()?);
+    println!("announce     {}", switch(store.announce()?));
+    println!("outside      {}", switch(store.outside()?));
     Ok(())
 }
 
