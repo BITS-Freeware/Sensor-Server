@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+#DEBHELPER#
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/sensor-server # every reading, as Debian's rules ask of a purge. A plain removal keeps them
+fi

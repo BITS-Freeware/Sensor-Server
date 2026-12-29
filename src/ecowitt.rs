@@ -5,8 +5,9 @@
 
 use std::collections::HashMap;
 
-use crate::measure::{Measure, divide_half_even, parse_decimal};
+use crate::measure::Measure;
 use crate::store::{Heard, RainCounters, Reading};
+use crate::units::Unit;
 use crate::when::Millis;
 
 /// Each measure with the field that holds it.
@@ -69,23 +70,21 @@ pub fn read(body: &[u8], now: Millis) -> Option<Vec<Heard>> {
         }
     }
     for (part, name, day, year) in GAUGES {
-        let total = |field| form.get(field).and_then(|text| value(Measure::Rain, text)).filter(|&total| total >= 0);
+        let total = |field| form.get(field).and_then(|text| value(Measure::Rain, text));
         let rain = total(day).map(|day_um| RainCounters { day_um, year_um: total(year) });
         add(part.into(), name.into(), &[], rain, &[]);
     }
     Some(out)
 }
 
-/// A value in the protocol's unit, rounded once, half to even.
+/// A value in the protocol's unit.
 fn value(measure: Measure, text: &str) -> Option<i64> {
-    let millionths = i128::from(parse_decimal(text.trim(), 6)?);
-    let (value, by) = match measure {
-        Measure::AirTemperature | Measure::SoilTemperature => ((millionths - 32_000_000) * 5, 9_000), // from °F
-        Measure::Humidity | Measure::SoilMoisture => (millionths, 100),                               // from percent
-        // From watts per square meter. The station measures lux and divides by 126.7, so this undoes it.
-        Measure::Light => (millionths * 1267, 10_000_000),
-        Measure::Rain => (millionths * 25_400, 1_000_000),       // from inches
-        Measure::WindGust => (millionths * 44_704, 100_000_000), // from miles per hour
+    let unit = match measure {
+        Measure::AirTemperature | Measure::SoilTemperature => Unit::Fahrenheit,
+        Measure::Humidity | Measure::SoilMoisture => Unit::Percent,
+        Measure::Light => Unit::WattsPerSquareMeter,
+        Measure::Rain => Unit::Inches,
+        Measure::WindGust => Unit::MilesPerHour,
     };
-    divide_half_even(value, by).try_into().ok()
+    unit.read(text)
 }

@@ -146,6 +146,65 @@
       ]
     },
     {
+      "name": "A gauge whose totals can't be right for a moment",
+      "steps": [
+        {
+          "name": "the first report starts the count",
+          "now": "2027-04-10T09:00:00.000Z",
+          "form": { "PASSKEY": "0", "stationtype": "GW0000_V0.0.0", "dailyrainin": "0.100", "yearlyrainin": "4.000" },
+          "status": 200,
+          "sensors": { "Rain Gauge": [] }
+        },
+        {
+          "name": "a tenth of an inch",
+          "now": "2027-04-10T09:01:00.000Z",
+          "form": { "PASSKEY": "0", "stationtype": "GW0000_V0.0.0", "dailyrainin": "0.200", "yearlyrainin": "4.100" },
+          "status": 200,
+          "sensors": { "Rain Gauge": [{ "at": "2027-04-10T09:01:00.000Z", "rain_um": 2540 }] }
+        },
+        {
+          "name": "totals past the limits say nothing, and the count doesn't start over from them",
+          "now": "2027-04-10T09:02:00.000Z",
+          "form": { "PASSKEY": "0", "stationtype": "GW0000_V0.0.0", "dailyrainin": "9999999.000", "yearlyrainin": "9999999.000" },
+          "status": 200,
+          "sensors": { "Rain Gauge": [{ "at": "2027-04-10T09:01:00.000Z", "rain_um": 2540 }] }
+        },
+        {
+          "name": "only what fell since the last good report",
+          "now": "2027-04-10T09:03:00.000Z",
+          "form": { "PASSKEY": "0", "stationtype": "GW0000_V0.0.0", "dailyrainin": "0.300", "yearlyrainin": "4.200" },
+          "status": 200,
+          "sensors": { "Rain Gauge": [{ "at": "2027-04-10T09:01:00.000Z", "rain_um": 2540 }, { "at": "2027-04-10T09:03:00.000Z", "rain_um": 2540 }] }
+        }
+      ]
+    },
+    {
+      "name": "A gauge without a yearly total, whose first report can't be right",
+      "steps": [
+        {
+          "name": "nothing to count from",
+          "now": "2027-04-10T09:00:00.000Z",
+          "form": { "PASSKEY": "0", "stationtype": "GW0000_V0.0.0", "dailyrainin": "9999999.000" },
+          "status": 200,
+          "sensors": { "Rain Gauge": [] }
+        },
+        {
+          "name": "so the count starts here",
+          "now": "2027-04-10T09:01:00.000Z",
+          "form": { "PASSKEY": "0", "stationtype": "GW0000_V0.0.0", "dailyrainin": "0.200" },
+          "status": 200,
+          "sensors": { "Rain Gauge": [] }
+        },
+        {
+          "name": "a tenth of an inch",
+          "now": "2027-04-10T09:03:00.000Z",
+          "form": { "PASSKEY": "0", "stationtype": "GW0000_V0.0.0", "dailyrainin": "0.300" },
+          "status": 200,
+          "sensors": { "Rain Gauge": [{ "at": "2027-04-10T09:03:00.000Z", "rain_um": 2540 }] }
+        }
+      ]
+    },
+    {
       "name": "Another maker's form",
       "steps": [
         {

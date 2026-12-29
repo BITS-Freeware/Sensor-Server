@@ -21,6 +21,8 @@ jiff = { version = "1.1", features = ["tzdb-bundle-always"] } # some Linux syste
 mdns-sd = { version = "0.23", default-features = false }
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+rpassword = "7"
+rumqttc = { version = "0.25.1", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 serde = { version = "1", features = ["derive"] }
@@ -38,3 +40,26 @@ unsafe_code = "forbid"
 
 [profile.release]
 lto = "thin"
+
+# `packaging/debian/build.sh` makes the package.
+[package.metadata.deb]
+name = "sensor-server"
+maintainer = "Bristlecone IT Services <https://github.com/BITS-Freeware/Sensor-Server/issues>"
+section = "net"
+depends = "$auto, systemd"
+extended-description = """\
+Collects readings from the sensors in and around a home, keeps them, and hands them to apps on the same network. It \
+takes them from Ecowitt gateways, from an MQTT broker, and from any device that can send to a web address."""
+maintainer-scripts = "packaging/debian/"
+license-file = ["LICENSE-MIT", "0"]
+systemd-units = { unit-name = "sensor-server", unit-scripts = "packaging/", enable = true, start = true }
+assets = [
+    ["target/release/sensor-server", "usr/bin/", "755"],
+    ["packaging/debian/sensor-server.conf", "usr/lib/sysusers.d/", "644"],
+    ["target/licenses.txt", "usr/share/doc/sensor-server/licenses.txt", "644"],
+    ["LICENSE-APACHE", "usr/share/doc/sensor-server/", "644"],
+    ["LICENSE-MIT", "usr/share/doc/sensor-server/", "644"],
+    ["README.md", "usr/share/doc/sensor-server/", "644"],
+    ["protocol/devices.md", "usr/share/doc/sensor-server/", "644"],
+    ["protocol/mqtt.md", "usr/share/doc/sensor-server/", "644"],
+]

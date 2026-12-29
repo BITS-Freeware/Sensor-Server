@@ -89,6 +89,12 @@ impl Measure {
         }
     }
 
+    /// Whether a working sensor can give this value.
+    pub fn allows(self, value: i64) -> bool {
+        let (least, greatest) = self.limits();
+        (least..=greatest).contains(&value)
+    }
+
     /// The unit that people read, and how many digits the protocol's unit adds behind its decimal point.
     pub const fn for_people(self) -> (&'static str, usize) {
         match self {

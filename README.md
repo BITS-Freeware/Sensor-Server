@@ -2,7 +2,7 @@
 
 A small server for macOS and Linux that collects readings from the sensors in and around a home, keeps them, and hands them to apps on the same network.
 
-**Status:** being built. The server takes readings from Ecowitt gateways and from any device that can send to a web address, and gives them to paired apps as the draft [protocol](protocol/protocol.md) says. It hasn't met a real gateway yet. MQTT and Home Assistant come next. The name isn't final.
+**Status:** being built. The server takes readings from Ecowitt gateways, from an MQTT broker such as the one that Zigbee2MQTT or Home Assistant uses, and from any device that can send to a web address. It gives them to paired apps as the draft [protocol](protocol/protocol.md) says. It hasn't met a real gateway yet. The name isn't final.
 
 ## What It Does
 
@@ -30,11 +30,30 @@ In another terminal:
 | Command | Does |
 | --- | --- |
 | `sensor-server devices add "Balcony"` | Makes an address for a gateway or a board to [send its readings to](protocol/devices.md) |
+| `sensor-server mqtt broker localhost` | Listens to an [MQTT broker](protocol/mqtt.md), once `mqtt add` names a topic |
 | `sensor-server sensors` | Lists the sensors that have reported, with their latest readings |
 | `sensor-server sensors share 1` | Lets apps read sensor 1 |
 | `sensor-server pair` | Shows a code that lets one app in |
 
 `sensor-server help` lists the rest. Everything is kept in one folder, which `--data` can change: `~/Library/Application Support/Sensor-Server` on a Mac, and `~/.local/share/sensor-server` on Linux.
+
+### As a Service on Debian and Ubuntu
+
+`packaging/debian/build.sh` makes a package, for which it needs [cargo-deb](https://github.com/kornelski/cargo-deb). Once installed, the server starts with the machine, under a user of its own.
+
+- **Begin each command with `sudo`**, as in `sudo sensor-server pair`, because only the server's own user can look into its folder, `/var/lib/sensor-server`.
+- **Removing the package keeps the readings.** Purging it deletes them.
+
+### As a Service on a Mac
+
+```sh
+sudo packaging/macos/service.sh install target/release/sensor-server
+```
+
+The server then starts with the Mac, whether or not anyone is logged in, under a user of its own.
+
+- **Begin each command with `sudo`**, as in `sudo sensor-server pair`, because only the server's own user can look into its folder, `/Library/Application Support/Sensor-Server`.
+- **Removing the service keeps the readings.** `sudo packaging/macos/service.sh remove` does that, and `purge` in place of `remove` deletes them too.
 
 ## Layout
 
@@ -43,6 +62,7 @@ In another terminal:
 | [protocol/](protocol/) | The protocol between the server and an app: the page, the schema, a reference in Python, and test cases for any language |
 | [src/](src/), [tests/](tests/) | The server, in Rust |
 | [docs/](docs/) | [How the server is put together](docs/design.md) |
+| [packaging/](packaging/) | The services for systemd and launchd, and the package for Debian and Ubuntu |
 | [tools/](tools/) | A check of the libraries' licenses |
 
 ## Taking Part

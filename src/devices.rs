@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use crate::api::{Answer, Request, error, is_name};
 use crate::ecowitt;
 use crate::measure::Measure;
-use crate::store::{Heard, Reading, Store};
+use crate::store::{Heard, Reading, Speaker, Store};
 use crate::when::{self, Millis};
 
 /// The most of a report that is read.
@@ -27,7 +27,7 @@ pub fn answer(store: &mut Store, request: &Request<'_>, now: Millis) -> Answer {
     let done = store.device_with(key).and_then(|device| {
         let Some(device) = device.filter(|_| request.method == "POST") else { return Ok(error(404, "not_found")) };
         let Some(heard) = request.body.and_then(|body| read(body, &device.name, now)) else { return Ok(error(400, "bad_request")) };
-        let kept = store.hear(&device, &heard, now)?;
+        let kept = store.hear(Speaker::Device(&device), &heard, now)?;
         Ok(Answer { status: 200, message: Some(json!({ "kept": kept, "dropped": heard.len() - kept })) })
     });
     done.unwrap_or_else(|failed| {
@@ -42,6 +42,11 @@ fn read(body: &[u8], device: &str, now: Millis) -> Option<Vec<Heard>> {
     if !matches!(first, b'{' | b'[') {
         return ecowitt::read(body, now);
     }
+    reports(body, device, now)
+}
+
+/// What one report in JSON says, or a list of them. `name` is what to call a device that is one sensor.
+pub fn reports(body: &[u8], name: &str, now: Millis) -> Option<Vec<Heard>> {
     let reports = match serde_json::from_slice(body).ok()? {
         Value::Array(reports) => reports,
         report => vec![report],
@@ -49,7 +54,7 @@ fn read(body: &[u8], device: &str, now: Millis) -> Option<Vec<Heard>> {
     if reports.is_empty() || reports.len() > MOST_READINGS {
         return None;
     }
-    reports.into_iter().map(|report| to_heard(report, device, now)).collect()
+    reports.into_iter().map(|report| to_heard(report, name, now)).collect()
 }
 
 #[derive(Deserialize)]
